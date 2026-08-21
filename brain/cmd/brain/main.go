@@ -1,9 +1,10 @@
 // Command brain is the chromatrope selection service.
 //
-// For now it offers a single subcommand, `probe`, which exercises the whole read path against a
-// real library and reports what it found. That is deliberate: the selection model is tuned by
-// looking at what it picks, so the debugging surface comes before the HTTP surface, and the
-// browser admin UI will grow out of the same numbers.
+// Its subcommands exist to make the selection model inspectable: `users` shows whose library can
+// be shown, `probe` exercises the whole read path, and `plan` draws slots the way the slideshow
+// would and explains each one. The debugging surface comes before the HTTP surface on purpose —
+// this model is tuned by looking at what it picks, and the browser admin UI grows out of the same
+// numbers.
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -46,32 +48,149 @@ func run() error {
 	}
 
 	switch flag.Arg(0) {
+	case "users":
+		return listUsers(ctx, cfg)
 	case "probe":
 		return probe(ctx, cfg)
 	case "plan":
 		return plan(ctx, cfg, *slots, *seed)
 	default:
-		return fmt.Errorf("usage: brain [-config path] {probe | plan [-n slots] [-seed n]}")
+		return fmt.Errorf("usage: brain [-config path] {users | probe | plan [-n slots] [-seed n]}")
 	}
 }
 
-// plan draws slots the way the slideshow would, and shows why each one was chosen.
-//
-// Looking at this output is how the selection model gets tuned — the numbers that matter are not
-// "did it run" but whether the mix feels right, so the command prints the bucket weights next to
-// the picks they produced.
-func plan(ctx context.Context, cfg *config.Config, slots int, seed uint64) error {
+// session is a connected store plus the viewer perspective the commands work in.
+type session struct {
+	store   *pg.Store
+	viewers []immich.User
+	ids     []string
+	spec    immich.PoolSpec
+}
+
+func open(ctx context.Context, cfg *config.Config) (*session, error) {
+	store, err := pg.Open(ctx, cfg.Immich.DB)
+	if err != nil {
+		return nil, err
+	}
+
+	viewers, err := store.ResolveViewers(ctx, cfg.Immich.Viewers)
+	if err != nil {
+		store.Close()
+		return nil, err
+	}
+	ids := make([]string, 0, len(viewers))
+	for _, u := range viewers {
+		ids = append(ids, u.ID)
+	}
+
+	return &session{
+		store:   store,
+		viewers: viewers,
+		ids:     ids,
+		spec: immich.PoolSpec{
+			Viewers:         ids,
+			IncludePartners: cfg.Immich.PartnersIncluded(),
+			Favorites:       true,
+			MinRating:       4,
+			Recent:          500,
+		},
+	}, nil
+}
+
+func (s *session) describe() string {
+	if len(s.viewers) == 0 {
+		return "every account on the server"
+	}
+	names := make([]string, 0, len(s.viewers))
+	for _, u := range s.viewers {
+		names = append(names, u.Label())
+	}
+	return strings.Join(names, ", ")
+}
+
+func listUsers(ctx context.Context, cfg *config.Config) error {
 	store, err := pg.Open(ctx, cfg.Immich.DB)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
 
-	albums, err := store.Albums(ctx)
+	users, err := store.Users(ctx)
 	if err != nil {
 		return err
 	}
-	assets, err := store.Pool(ctx, immich.PoolSpec{Favorites: true, MinRating: 4, Recent: 500})
+
+	selected := map[string]bool{}
+	if resolved, err := store.ResolveViewers(ctx, cfg.Immich.Viewers); err == nil {
+		for _, u := range resolved {
+			selected[u.ID] = true
+		}
+	}
+
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "  \tNAME\tEMAIL\tROLE")
+	for _, u := range users {
+		marker := " "
+		if selected[u.ID] || len(cfg.Immich.Viewers) == 0 {
+			marker = "*"
+		}
+		role := "user"
+		if u.Admin {
+			role = "admin"
+		}
+		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", marker, u.Name, u.Email, role)
+	}
+	w.Flush()
+	fmt.Println("\n  * = whose library the frame shows (configure with immich.viewers)")
+	return nil
+}
+
+func probe(ctx context.Context, cfg *config.Config) error {
+	started := time.Now()
+	s, err := open(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer s.store.Close()
+	fmt.Printf("connected and schema verified in %s\n", took(started))
+	fmt.Printf("showing the library of: %s\n\n", s.describe())
+
+	albums, err := timed("albums", func() ([]immich.Album, error) { return s.store.Albums(ctx, s.ids) })
+	if err != nil {
+		return err
+	}
+	reportAlbums(albums)
+
+	assets, err := timed("pool", func() ([]immich.Asset, error) { return s.store.Pool(ctx, s.spec) })
+	if err != nil {
+		return err
+	}
+	reportPool(assets)
+
+	faces, err := timed("faces", func() (map[string][]immich.Face, error) {
+		return s.store.Faces(ctx, nil)
+	})
+	if err != nil {
+		return err
+	}
+	reportFaces(assets, faces)
+
+	return nil
+}
+
+// plan draws slots the way the slideshow would, and shows why each one was chosen.
+func plan(ctx context.Context, cfg *config.Config, slots int, seed uint64) error {
+	s, err := open(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer s.store.Close()
+
+	albums, err := s.store.Albums(ctx, s.ids)
+	if err != nil {
+		return err
+	}
+	assets, err := s.store.Pool(ctx, s.spec)
 	if err != nil {
 		return err
 	}
@@ -82,6 +201,7 @@ func plan(ctx context.Context, cfg *config.Config, slots int, seed uint64) error
 	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
 	sampler := selection.NewSampler(assets, albums, cfg.Selection.Options(), rng)
 
+	fmt.Printf("  showing the library of: %s\n\n", s.describe())
 	reportBuckets(sampler)
 
 	fmt.Printf("  drawing %d slots (seed %d)\n\n", slots, seed)
@@ -141,39 +261,6 @@ func reportBuckets(s *selection.Sampler) {
 	}
 	w.Flush()
 	fmt.Println()
-}
-
-func probe(ctx context.Context, cfg *config.Config) error {
-	started := time.Now()
-	store, err := pg.Open(ctx, cfg.Immich.DB)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	fmt.Printf("connected and schema verified in %s\n\n", took(started))
-
-	albums, err := timed("albums", func() ([]immich.Album, error) { return store.Albums(ctx) })
-	if err != nil {
-		return err
-	}
-	reportAlbums(albums)
-
-	spec := immich.PoolSpec{Favorites: true, MinRating: 4, Recent: 500}
-	assets, err := timed("pool", func() ([]immich.Asset, error) { return store.Pool(ctx, spec) })
-	if err != nil {
-		return err
-	}
-	reportPool(assets)
-
-	faces, err := timed("faces", func() (map[string][]immich.Face, error) {
-		return store.Faces(ctx, nil)
-	})
-	if err != nil {
-		return err
-	}
-	reportFaces(assets, faces)
-
-	return nil
 }
 
 func timed[T any](label string, fn func() (T, error)) (T, error) {

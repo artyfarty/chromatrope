@@ -81,6 +81,24 @@ func (a Asset) InPool(p Pool) bool {
 	return false
 }
 
+// User is an Immich account. The brain shows a library "as seen by" one or more of them, which is
+// what makes a shared household frame possible: a partner's photos appear only if that partner is
+// among the chosen viewers, or shares with one of them.
+type User struct {
+	ID    string
+	Name  string
+	Email string
+	Admin bool
+}
+
+// Label is the friendliest name available for display.
+func (u User) Label() string {
+	if u.Name != "" {
+		return u.Name
+	}
+	return u.Email
+}
+
 // Album is a container plus the two numbers the spread-weighted sampler runs on.
 type Album struct {
 	ID   string

@@ -5,6 +5,15 @@ import "context"
 // PoolSpec describes which assets should form the playback set. It is deliberately declarative:
 // both transports must be able to satisfy it, and the config UI edits exactly these fields.
 type PoolSpec struct {
+	// Viewers is whose library this is. Empty means every user on the server — the right default
+	// for a single-account instance, and the wrong one the moment a household shares a server.
+	//
+	// A viewer sees: assets they own, albums shared with them at any role, and — when
+	// IncludePartners is set — assets owned by anyone who has partnered with them.
+	Viewers []string
+	// IncludePartners follows Immich's partner sharing into the playback set.
+	IncludePartners bool
+
 	// AlbumIDs restricts the album pool. Empty means every album.
 	AlbumIDs []string
 	// NoAlbums excludes the album pool entirely (useful when playing only favourites or ratings).
@@ -24,8 +33,17 @@ type PoolSpec struct {
 // Source is the library as the selection model sees it. Both the database and the HTTP API
 // implement it; the selection model must never learn which one it is talking to.
 type Source interface {
-	// Albums returns every album with the size and temporal spread the sampler weights on.
-	Albums(ctx context.Context) ([]Album, error)
+	// Users lists the accounts on the server, so a frame can be pointed at one or several.
+	Users(ctx context.Context) ([]User, error)
+
+	// ResolveViewers turns human-written references — an id, an email, or a display name — into
+	// users, and fails on anything it cannot match. Configuration should name people the way a
+	// person would.
+	ResolveViewers(ctx context.Context, refs []string) ([]User, error)
+
+	// Albums returns the albums visible to the given viewers, with the size and temporal spread
+	// the sampler weights on. No viewers means every album on the server.
+	Albums(ctx context.Context, viewers []string) ([]Album, error)
 
 	// Pool assembles the playback set described by spec, with album attribution and pool
 	// membership filled in.

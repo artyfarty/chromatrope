@@ -11,6 +11,8 @@ package pg
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,6 +25,8 @@ import (
 type Store struct {
 	pool *pgxpool.Pool
 }
+
+var _ immich.Source = (*Store)(nil)
 
 // playable is the filter that decides whether an asset can appear on screen at all: not deleted,
 // not archived or hidden (Immich's "timeline" visibility), and actually present.
@@ -48,10 +52,143 @@ func Open(ctx context.Context, cfg config.DB) (*Store, error) {
 // Close releases the connection pool.
 func (s *Store) Close() { s.pool.Close() }
 
-// Albums returns every album with the two numbers the spread-weighted sampler runs on: how many
-// playable stills it holds, and how many days separate its earliest and latest capture.
-func (s *Store) Albums(ctx context.Context) ([]immich.Album, error) {
+// params accumulates query arguments and hands back placeholders, which keeps dynamically
+// assembled SQL readable and its numbering correct.
+type params struct{ args []any }
+
+func (p *params) add(v any) string {
+	p.args = append(p.args, v)
+	return "$" + strconv.Itoa(len(p.args))
+}
+
+// Users lists the accounts on the server.
+func (s *Store) Users(ctx context.Context) ([]immich.User, error) {
 	rows, err := s.pool.Query(ctx, `
+		SELECT id::text, COALESCE(name, ''), email, "isAdmin"
+		FROM "user"
+		WHERE "deletedAt" IS NULL
+		ORDER BY email`)
+	if err != nil {
+		return nil, fmt.Errorf("query users: %w", err)
+	}
+	defer rows.Close()
+
+	var users []immich.User
+	for rows.Next() {
+		var u immich.User
+		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Admin); err != nil {
+			return nil, fmt.Errorf("scan user: %w", err)
+		}
+		users = append(users, u)
+	}
+	return users, rows.Err()
+}
+
+// ResolveViewers matches configured references against the server's accounts.
+//
+// A reference may be an id, an email, or a display name, because configuration should name people
+// the way a person would. An unmatched reference is an error rather than a silent omission: the
+// symptom of quietly dropping one would be a frame that mysteriously never shows someone's photos.
+func (s *Store) ResolveViewers(ctx context.Context, refs []string) ([]immich.User, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	users, err := s.Users(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var (
+		resolved []immich.User
+		unknown  []string
+	)
+	for _, ref := range refs {
+		want := strings.ToLower(strings.TrimSpace(ref))
+		var match *immich.User
+		for i := range users {
+			u := users[i]
+			if strings.ToLower(u.ID) == want ||
+				strings.ToLower(u.Email) == want ||
+				strings.ToLower(u.Name) == want {
+				match = &users[i]
+				break
+			}
+		}
+		if match == nil {
+			unknown = append(unknown, ref)
+			continue
+		}
+		resolved = append(resolved, *match)
+	}
+
+	if len(unknown) > 0 {
+		known := make([]string, 0, len(users))
+		for _, u := range users {
+			known = append(known, u.Email)
+		}
+		return nil, fmt.Errorf("unknown immich user(s) %s; the server knows: %s",
+			strings.Join(unknown, ", "), strings.Join(known, ", "))
+	}
+	return resolved, nil
+}
+
+// owners expands a set of viewers into the set of accounts whose assets they may see: themselves,
+// plus anyone who shares with them through Immich's partner feature.
+func (s *Store) owners(ctx context.Context, viewers []string, includePartners bool) ([]string, error) {
+	if len(viewers) == 0 {
+		return nil, nil
+	}
+	owners := append([]string(nil), viewers...)
+	if !includePartners {
+		return owners, nil
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT p."sharedById"::text
+		FROM partner p
+		WHERE p."sharedWithId" = ANY($1::uuid[]) AND p."inTimeline"`, viewers)
+	if err != nil {
+		return nil, fmt.Errorf("query partners: %w", err)
+	}
+	defer rows.Close()
+
+	seen := map[string]bool{}
+	for _, v := range owners {
+		seen[v] = true
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan partner: %w", err)
+		}
+		if !seen[id] {
+			seen[id] = true
+			owners = append(owners, id)
+		}
+	}
+	return owners, rows.Err()
+}
+
+// visibleAlbum renders the predicate for "this album is visible to the viewers".
+//
+// Album ownership in Immich v3 is not a column: it lives in album_user, where the owner is one row
+// among the shares. Membership is therefore an EXISTS rather than a join — joining would multiply
+// an album's rows once per matching viewer and silently inflate every count built on top of it.
+func visibleAlbum(p *params, albumExpr string, viewers []string) string {
+	if len(viewers) == 0 {
+		return ""
+	}
+	return ` AND EXISTS (SELECT 1 FROM album_user au
+	                      WHERE au."albumId" = ` + albumExpr + `
+	                        AND au."userId" = ANY(` + p.add(viewers) + `::uuid[]))`
+}
+
+// Albums returns the albums visible to the given viewers, with the two numbers the
+// spread-weighted sampler runs on: how many playable stills the album holds, and how many days
+// separate its earliest and latest capture.
+func (s *Store) Albums(ctx context.Context, viewers []string) ([]immich.Album, error) {
+	p := &params{}
+	sql := `
 		SELECT al.id::text,
 		       al."albumName",
 		       count(*)::int,
@@ -59,9 +196,12 @@ func (s *Store) Albums(ctx context.Context) ([]immich.Album, error) {
 		FROM album al
 		JOIN album_asset aa ON aa."albumId" = al.id
 		JOIN asset a ON a.id = aa."assetId"
-		WHERE al."deletedAt" IS NULL AND `+playable+` AND a.type = 'IMAGE'
+		WHERE al."deletedAt" IS NULL AND ` + playable + ` AND a.type = 'IMAGE'` +
+		visibleAlbum(p, `al.id`, viewers) + `
 		GROUP BY al.id, al."albumName"
-		ORDER BY count(*) DESC`)
+		ORDER BY count(*) DESC`
+
+	rows, err := s.pool.Query(ctx, sql, p.args...)
 	if err != nil {
 		return nil, fmt.Errorf("query albums: %w", err)
 	}
@@ -82,23 +222,33 @@ func (s *Store) Albums(ctx context.Context) ([]immich.Album, error) {
 //
 // It runs in two steps on purpose: cheap per-pool queries collect candidate ids and record why
 // each asset qualified, then a single hydrate query fetches the rows with EXIF and album
-// attribution. Attribution has to be a join rather than a per-asset lookup — it feeds both the
-// on-screen source label and the sampler — and doing it once for the union costs one query
-// regardless of how many pools are enabled.
+// attribution. Attribution has to be a join — it feeds both the on-screen source label and the
+// sampler — and doing it once for the union costs one query regardless of how many pools are on.
 func (s *Store) Pool(ctx context.Context, spec immich.PoolSpec) ([]immich.Asset, error) {
+	owners, err := s.owners(ctx, spec.Viewers, spec.IncludePartners)
+	if err != nil {
+		return nil, err
+	}
+
 	typeFilter := ` AND a.type = 'IMAGE'`
 	if spec.IncludeVideos {
 		typeFilter = ``
 	}
+	ownedBy := func(p *params) string {
+		if len(owners) == 0 {
+			return ""
+		}
+		return ` AND a."ownerId" = ANY(` + p.add(owners) + `::uuid[])`
+	}
 
 	pools := map[string][]immich.Pool{}
-	add := func(id string, p immich.Pool) {
+	add := func(id string, pool immich.Pool) {
 		for _, got := range pools[id] {
-			if got == p {
+			if got == pool {
 				return
 			}
 		}
-		pools[id] = append(pools[id], p)
+		pools[id] = append(pools[id], pool)
 	}
 
 	collect := func(pool immich.Pool, sql string, args ...any) error {
@@ -118,43 +268,49 @@ func (s *Store) Pool(ctx context.Context, spec immich.PoolSpec) ([]immich.Asset,
 	}
 
 	if !spec.NoAlbums {
+		// Album membership, not ownership: an album shared with a viewer is theirs to see even
+		// though every asset in it belongs to someone else.
+		p := &params{}
 		sql := `SELECT DISTINCT a.id::text
 		        FROM asset a
 		        JOIN album_asset aa ON aa."assetId" = a.id
 		        WHERE ` + playable + typeFilter
-		var args []any
 		if len(spec.AlbumIDs) > 0 {
-			sql += ` AND aa."albumId" = ANY($1::uuid[])`
-			args = append(args, spec.AlbumIDs)
+			sql += ` AND aa."albumId" = ANY(` + p.add(spec.AlbumIDs) + `::uuid[])`
 		}
-		if err := collect(immich.PoolAlbum, sql, args...); err != nil {
+		sql += visibleAlbum(p, `aa."albumId"`, spec.Viewers)
+		if err := collect(immich.PoolAlbum, sql, p.args...); err != nil {
 			return nil, err
 		}
 	}
 
 	if spec.Favorites {
+		p := &params{}
 		sql := `SELECT a.id::text FROM asset a
-		        WHERE ` + playable + typeFilter + ` AND a."isFavorite"`
-		if err := collect(immich.PoolFavorite, sql); err != nil {
+		        WHERE ` + playable + typeFilter + ` AND a."isFavorite"` + ownedBy(p)
+		if err := collect(immich.PoolFavorite, sql, p.args...); err != nil {
 			return nil, err
 		}
 	}
 
 	if spec.MinRating > 0 {
+		p := &params{}
 		sql := `SELECT a.id::text FROM asset a
 		        JOIN asset_exif e ON e."assetId" = a.id
-		        WHERE ` + playable + typeFilter + ` AND e.rating >= $1`
-		if err := collect(immich.PoolRated, sql, spec.MinRating); err != nil {
+		        WHERE ` + playable + typeFilter +
+			` AND e.rating >= ` + p.add(spec.MinRating) + ownedBy(p)
+		if err := collect(immich.PoolRated, sql, p.args...); err != nil {
 			return nil, err
 		}
 	}
 
 	if spec.Recent > 0 {
+		p := &params{}
 		sql := `SELECT a.id::text FROM asset a
-		        WHERE ` + playable + typeFilter + `
+		        WHERE ` + playable + typeFilter + ownedBy(p) + `
 		        ORDER BY a."createdAt" DESC
-		        LIMIT $1`
-		if err := collect(immich.PoolRecent, sql, spec.Recent); err != nil {
+		        LIMIT ` + p.add(spec.Recent)
+		if err := collect(immich.PoolRecent, sql, p.args...); err != nil {
 			return nil, err
 		}
 	}
@@ -168,7 +324,7 @@ func (s *Store) Pool(ctx context.Context, spec immich.PoolSpec) ([]immich.Asset,
 		ids = append(ids, id)
 	}
 
-	assets, err := s.hydrate(ctx, ids)
+	assets, err := s.hydrate(ctx, ids, spec.Viewers)
 	if err != nil {
 		return nil, err
 	}
@@ -179,8 +335,13 @@ func (s *Store) Pool(ctx context.Context, spec immich.PoolSpec) ([]immich.Asset,
 }
 
 // hydrate fetches full rows, EXIF and album attribution for a set of asset ids.
-func (s *Store) hydrate(ctx context.Context, ids []string) ([]immich.Asset, error) {
-	rows, err := s.pool.Query(ctx, `
+//
+// Attribution is restricted to albums the viewers can see, so the on-screen source label can never
+// name an album that is not theirs.
+func (s *Store) hydrate(ctx context.Context, ids []string, viewers []string) ([]immich.Asset, error) {
+	p := &params{}
+	idParam := p.add(ids)
+	sql := `
 		SELECT a.id::text,
 		       a.type,
 		       a."localDateTime",
@@ -199,9 +360,15 @@ func (s *Store) hydrate(ctx context.Context, ids []string) ([]immich.Asset, erro
 		       )
 		FROM asset a
 		LEFT JOIN asset_exif e ON e."assetId" = a.id
-		LEFT JOIN album_asset aa ON aa."assetId" = a.id
-		WHERE a.id = ANY($1::uuid[])
-		GROUP BY a.id, e."assetId"`, ids)
+		-- The visibility predicate rides on the LEFT JOIN rather than the WHERE clause: in WHERE
+		-- it would drop assets that have no viewer-visible album instead of leaving them
+		-- unattributed, which is how a favourite outside any album would vanish from the pool.
+		LEFT JOIN album_asset aa ON aa."assetId" = a.id` +
+		visibleAlbum(p, `aa."albumId"`, viewers) + `
+		WHERE a.id = ANY(` + idParam + `::uuid[])
+		GROUP BY a.id, e."assetId"`
+
+	rows, err := s.pool.Query(ctx, sql, p.args...)
 	if err != nil {
 		return nil, fmt.Errorf("hydrate assets: %w", err)
 	}
@@ -237,19 +404,18 @@ func (s *Store) hydrate(ctx context.Context, ids []string) ([]immich.Asset, erro
 // that has them — which is one query for the whole library, rather than the API's one request per
 // portrait.
 func (s *Store) Faces(ctx context.Context, assetIDs []string) (map[string][]immich.Face, error) {
+	p := &params{}
 	sql := `
 		SELECT f."assetId"::text,
 		       f."boundingBoxX1", f."boundingBoxY1", f."boundingBoxX2", f."boundingBoxY2",
 		       f."imageWidth", f."imageHeight"
 		FROM asset_face f
 		WHERE f."deletedAt" IS NULL AND f."isVisible"`
-	var args []any
 	if len(assetIDs) > 0 {
-		sql += ` AND f."assetId" = ANY($1::uuid[])`
-		args = append(args, assetIDs)
+		sql += ` AND f."assetId" = ANY(` + p.add(assetIDs) + `::uuid[])`
 	}
 
-	rows, err := s.pool.Query(ctx, sql, args...)
+	rows, err := s.pool.Query(ctx, sql, p.args...)
 	if err != nil {
 		return nil, fmt.Errorf("query faces: %w", err)
 	}

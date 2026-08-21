@@ -78,6 +78,21 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 type Immich struct {
 	DB  DB  `yaml:"db"`
 	API API `yaml:"api"`
+
+	// Viewers is whose library this frame shows: Immich accounts named by email, display name or
+	// id. Empty means every account on the server, which is right for a single-account instance
+	// and wrong the moment a household shares one.
+	Viewers []string `yaml:"viewers"`
+
+	// IncludePartners follows Immich's partner sharing, so a partner's photos appear alongside the
+	// viewers' own. Defaults to true: if two people have deliberately partnered in Immich, a shared
+	// frame showing both is the expected reading.
+	IncludePartners *bool `yaml:"include_partners"`
+}
+
+// PartnersIncluded resolves the tri-state pointer into the effective setting.
+func (i Immich) PartnersIncluded() bool {
+	return i.IncludePartners == nil || *i.IncludePartners
 }
 
 // DB is the read-only connection to Immich's PostgreSQL.
