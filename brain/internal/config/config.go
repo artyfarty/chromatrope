@@ -57,6 +57,7 @@ func (d Diversity) On() bool { return d.Enabled == nil || *d.Enabled }
 type Selection struct {
 	BurstGap           Duration           `yaml:"burst_gap" json:"burst_gap"`
 	BurstMaxSpan       Duration           `yaml:"burst_max_span" json:"burst_max_span"`
+	BurstMaxPhotos     int                `yaml:"burst_max_photos" json:"burst_max_photos"`
 	ExemptAlbumPattern string             `yaml:"exempt_album_pattern" json:"exempt_album_pattern"`
 	SizeExponent       float64            `yaml:"size_exponent" json:"size_exponent"`
 	EventSpreadDays    int                `yaml:"event_spread_days" json:"event_spread_days"`
@@ -80,6 +81,7 @@ func (s Selection) Options() selection.Options {
 	return selection.Options{
 		BurstGap:          time.Duration(s.BurstGap),
 		BurstMaxSpan:      time.Duration(s.BurstMaxSpan),
+		BurstMaxPhotos:    s.BurstMaxPhotos,
 		ExemptPattern:     s.exempt,
 		SizeExponent:      s.SizeExponent,
 		EventSpreadDays:   s.EventSpreadDays,
@@ -243,6 +245,9 @@ func (s *Selection) Normalise() {
 	if s.BurstMaxSpan < 0 {
 		s.BurstMaxSpan = 0
 	}
+	if s.BurstMaxPhotos < 0 {
+		s.BurstMaxPhotos = 0
+	}
 	s.SizeExponent = clamp(s.SizeExponent, 0, 1)
 	s.EventDamping = clamp(s.EventDamping, 0, 0.95)
 	if s.EventSpreadDays < 0 {
@@ -291,6 +296,11 @@ func (c *Config) applyDefaults() {
 		// Ten minutes of continuous shooting is a scene; an hour of it is an event, and events are
 		// what the slideshow is supposed to spread across slots rather than compress into one.
 		s.BurstMaxSpan = Duration(10 * time.Minute)
+	}
+	if s.BurstMaxPhotos == 0 {
+		// A camera burst is a handful of frames; more than this and the photos are different
+		// enough that collapsing them into one slot loses content rather than duplicates.
+		s.BurstMaxPhotos = 8
 	}
 	if s.SizeExponent == 0 {
 		// Square root: a bucket ten times larger gets about three times the airtime rather than

@@ -37,7 +37,7 @@ func (c Cluster) Representative(rng *rand.Rand) immich.Asset {
 }
 
 // ClusterByTime groups assets into bursts: each photo within gap of the previous one continues the
-// current burst, and a burst is closed once it has spanned maxSpan.
+// current burst, which is closed once it has spanned maxSpan or collected maxPhotos frames.
 //
 // The span limit is not a detail. Chaining alone is unbounded — during continuous shooting every
 // frame sits within a couple of minutes of the last, so an entire two-hour session collapses into a
@@ -45,11 +45,19 @@ func (c Cluster) Representative(rng *rand.Rand) immich.Asset {
 // evening. A burst is meant to be "the same moment"; past some duration it is an event, and an
 // event deserves more than one slot.
 //
+// The count limit matters as much as the span. Measured on a real album: 158 photos inside 8
+// minutes, every one with its own timestamp — a party shot continuously, not a camera burst. Time
+// alone cannot tell those apart, so an unbounded burst hands a whole evening one slot. Capping the
+// count bounds that predictably.
+//
+// (The criterion that would actually distinguish them is visual similarity, and the library's
+// embeddings could supply it — see docs/selection-model.md. This is the cheap approximation.)
+//
 // A zero or negative gap disables clustering — every asset becomes its own cluster. That is also
 // the behaviour for albums matching the exempt pattern (see docs/selection-model.md): bulk-digitised
 // material carries identical or meaningless capture timestamps, and clustering would collapse a
-// whole album into a single slot. A zero maxSpan leaves the span unbounded.
-func ClusterByTime(assets []immich.Asset, gap, maxSpan time.Duration) []Cluster {
+// whole album into a single slot. Zero maxSpan or maxPhotos leaves that limit off.
+func ClusterByTime(assets []immich.Asset, gap, maxSpan time.Duration, maxPhotos int) []Cluster {
 	if len(assets) == 0 {
 		return nil
 	}
@@ -77,7 +85,8 @@ func ClusterByTime(assets []immich.Asset, gap, maxSpan time.Duration) []Cluster 
 	for _, a := range sorted[1:] {
 		withinGap := a.TakenAt.Sub(current.End) <= gap
 		withinSpan := maxSpan <= 0 || a.TakenAt.Sub(current.Start) <= maxSpan
-		if withinGap && withinSpan {
+		withinCount := maxPhotos <= 0 || len(current.Members) < maxPhotos
+		if withinGap && withinSpan && withinCount {
 			current.Members = append(current.Members, a)
 			current.End = a.TakenAt
 			continue

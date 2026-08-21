@@ -21,6 +21,11 @@ type Options struct {
 	// unbounded and a continuous shooting session becomes one slot.
 	BurstMaxSpan time.Duration
 
+	// BurstMaxPhotos caps how many frames one burst may stand in for. Continuous shooting produces
+	// long chains of genuinely different photos that time alone cannot distinguish from a camera
+	// burst.
+	BurstMaxPhotos int
+
 	// ExemptPattern names albums that bypass burst clustering entirely. It must default to empty:
 	// any real pattern describes one person's library and belongs in their config, never in code.
 	ExemptPattern *regexp.Regexp
@@ -139,7 +144,7 @@ func NewSampler(assets []immich.Asset, albums []immich.Album, opts Options, rng 
 			Key:        id,
 			Name:       name,
 			Kind:       immich.PoolAlbum,
-			Clusters:   ClusterByTime(members, gap, opts.BurstMaxSpan),
+			Clusters:   ClusterByTime(members, gap, opts.BurstMaxSpan, opts.BurstMaxPhotos),
 			SpreadDays: al.SpreadDays,
 		})
 	}
@@ -149,7 +154,7 @@ func NewSampler(assets []immich.Asset, albums []immich.Album, opts Options, rng 
 			Key:        string(pool),
 			Name:       string(pool),
 			Kind:       pool,
-			Clusters:   ClusterByTime(members, opts.BurstGap, opts.BurstMaxSpan),
+			Clusters:   ClusterByTime(members, opts.BurstGap, opts.BurstMaxSpan, opts.BurstMaxPhotos),
 			SpreadDays: spreadDays(members),
 		})
 	}

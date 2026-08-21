@@ -19,7 +19,7 @@ func TestClusterByTimeCollapsesBursts(t *testing.T) {
 		at(base.Add(31 * time.Minute)), //
 	}
 
-	clusters := ClusterByTime(assets, 2*time.Minute, 0)
+	clusters := ClusterByTime(assets, 2*time.Minute, 0, 0)
 
 	if len(clusters) != 2 {
 		t.Fatalf("expected 2 bursts, got %d", len(clusters))
@@ -39,7 +39,7 @@ func TestClusterByTimeFollowsChains(t *testing.T) {
 		assets = append(assets, at(base.Add(time.Duration(i)*time.Minute)))
 	}
 
-	clusters := ClusterByTime(assets, 90*time.Second, 0)
+	clusters := ClusterByTime(assets, 90*time.Second, 0, 0)
 
 	if len(clusters) != 1 {
 		t.Fatalf("expected one chained burst, got %d clusters", len(clusters))
@@ -59,12 +59,12 @@ func TestClusterByTimeCapsBurstSpan(t *testing.T) {
 		assets = append(assets, at(base.Add(time.Duration(i)*time.Minute)))
 	}
 
-	unbounded := ClusterByTime(assets, 2*time.Minute, 0)
+	unbounded := ClusterByTime(assets, 2*time.Minute, 0, 0)
 	if len(unbounded) != 1 {
 		t.Fatalf("expected chaining to swallow the whole session, got %d clusters", len(unbounded))
 	}
 
-	capped := ClusterByTime(assets, 2*time.Minute, 10*time.Minute)
+	capped := ClusterByTime(assets, 2*time.Minute, 10*time.Minute, 0)
 	if len(capped) < 10 {
 		t.Fatalf("expected the session to split into moments, got %d clusters", len(capped))
 	}
@@ -75,12 +75,36 @@ func TestClusterByTimeCapsBurstSpan(t *testing.T) {
 	}
 }
 
+// A party photographed continuously chains through the gap and stays inside the span, yet its
+// frames are different photos rather than near-duplicates. Only a count limit bounds it.
+func TestClusterByTimeCapsBurstCount(t *testing.T) {
+	base := time.Date(2011, 7, 29, 15, 17, 0, 0, time.UTC)
+	var assets []immich.Asset
+	for i := range 158 { // the real album: 158 frames in about eight minutes
+		assets = append(assets, at(base.Add(time.Duration(i*3)*time.Second)))
+	}
+
+	if got := len(ClusterByTime(assets, 2*time.Minute, 10*time.Minute, 0)); got != 1 {
+		t.Fatalf("expected time limits alone to leave one cluster, got %d", got)
+	}
+
+	capped := ClusterByTime(assets, 2*time.Minute, 10*time.Minute, 8)
+	if len(capped) != 20 {
+		t.Fatalf("expected 158 frames capped at 8 to give 20 moments, got %d", len(capped))
+	}
+	for _, c := range capped {
+		if c.Size() > 8 {
+			t.Fatalf("a burst held %d frames, above the cap", c.Size())
+		}
+	}
+}
+
 func TestClusterByTimeDisabled(t *testing.T) {
 	base := time.Date(2020, 6, 1, 12, 0, 0, 0, time.UTC)
 	assets := []immich.Asset{at(base), at(base.Add(time.Second)), at(base.Add(2 * time.Second))}
 
 	// A zero gap is how exempt albums behave: unreliable timestamps must not collapse into one slot.
-	if got := len(ClusterByTime(assets, 0, 0)); got != 3 {
+	if got := len(ClusterByTime(assets, 0, 0, 0)); got != 3 {
 		t.Fatalf("expected clustering to be disabled, got %d clusters", got)
 	}
 }
@@ -91,7 +115,7 @@ func TestRepresentativeVaries(t *testing.T) {
 	base := time.Date(2020, 6, 1, 12, 0, 0, 0, time.UTC)
 	c := ClusterByTime([]immich.Asset{
 		id(base, "a"), id(base.Add(time.Second), "b"), id(base.Add(2*time.Second), "c"),
-	}, time.Minute, 0)[0]
+	}, time.Minute, 0, 0)[0]
 
 	rng := rand.New(rand.NewPCG(1, 2))
 	seen := map[string]bool{}

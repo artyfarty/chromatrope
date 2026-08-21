@@ -128,6 +128,12 @@
 				shooting chains into one slot.</div>
 			</label>
 			<label>
+				<div class="label-row"><span>Burst max photos</span><span id="burst_max_photos-v"></span></div>
+				<input type="range" id="burst_max_photos" min="0" max="40" step="1">
+				<div class="hint">Frames one moment may stand in for. Continuous shooting chains
+				past any time limit.</div>
+			</label>
+			<label>
 				<div class="label-row"><span>Exempt albums</span></div>
 				<input type="text" id="exempt_album_pattern" placeholder="regex, e.g. film|scan">
 				<div class="hint">Albums whose timestamps are unreliable skip clustering.</div>
@@ -217,6 +223,7 @@ const state = { settings: null, tab: 'plan', mediaOK: false, busy: false };
 const KNOBS = [
 	{ id: 'burst_gap',         kind: 'seconds' },
 	{ id: 'burst_max_span',    kind: 'seconds' },
+	{ id: 'burst_max_photos',  kind: 'int' },
 	{ id: 'size_exponent',     kind: 'float'   },
 	{ id: 'event_damping',     kind: 'float'   },
 	{ id: 'event_spread_days', kind: 'int', unit: ' d' },
