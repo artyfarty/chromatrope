@@ -104,7 +104,24 @@ empty/`0` cohort the fallback is a fixed default (clockwise is the common camera
 per-asset override in config. Worth confirming against a handful of real examples before choosing
 the default.
 
-**Why it is cheap to fix now.** In the predecessor app this was deferred because the fix meant
+**Measured on the reference library, and the answer was "nothing to fix".** The repair is
+implemented in the media path and ran over the whole suspicious cohort — portrait-shaped assets
+whose EXIF orientation is missing or the invalid `0` — and corrected **zero** renditions. Immich's
+generated previews agree with Immich's own recorded dimensions throughout.
+
+That narrows the defect rather than dismissing it. What the check can catch is an **internally
+inconsistent** pipeline: metadata says portrait, the file decodes landscape. What it cannot catch is
+Immich being wrong in both places at once — a genuinely portrait photo that Immich believes is
+landscape and generated a landscape preview for. That is the case the diagnostic below identifies as
+server-side, and it needs content analysis rather than arithmetic.
+
+Related, from the same measurement: 8 988 assets have original EXIF dimensions transposed against
+their display dimensions. For 7 958 of them the orientation tag says exactly that (`6` or `8`), which
+is correct handling. The residue is **584 with no orientation tag and 429 tagged upright (`1`)** —
+about 2.4 % of the library, where Immich decided a shape its own EXIF does not justify. If sideways
+photos do turn up on screen, that residue is where to look first.
+
+**Why it is cheap to fix at all.** In the predecessor app this was deferred because the fix meant
 re-reading EXIF from the stream on the client and rotating bitmaps in the hot path, with a benchmark
 needed to prove it didn't slow down the common correct case. With the brain proxying and normalising
 media (see [immich-integration.md](immich-integration.md)), orientation can be resolved **once,
