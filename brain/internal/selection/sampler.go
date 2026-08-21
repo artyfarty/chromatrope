@@ -72,6 +72,11 @@ type Bucket struct {
 
 	// SpreadDays separates events from collections.
 	SpreadDays int
+	// Exempt marks a bucket whose timestamps are untrustworthy, so clustering was skipped for it.
+	Exempt bool
+	// EffectiveMoments is what the weight is actually computed from. It differs from len(Clusters)
+	// only for exempt buckets — see the note in NewSampler.
+	EffectiveMoments float64
 	// Weight is the computed selection weight; exposed because the admin UI needs to explain it.
 	Weight float64
 }
@@ -133,7 +138,8 @@ func NewSampler(assets []immich.Asset, albums []immich.Album, opts Options, rng 
 	for id, members := range byAlbum {
 		al := albumByID[id]
 		gap := opts.BurstGap
-		if opts.ExemptPattern != nil && al.Name != "" && opts.ExemptPattern.MatchString(al.Name) {
+		exempt := opts.ExemptPattern != nil && al.Name != "" && opts.ExemptPattern.MatchString(al.Name)
+		if exempt {
 			gap = 0 // exempt: unreliable timestamps, so never collapse this album
 		}
 		name := al.Name
@@ -146,6 +152,7 @@ func NewSampler(assets []immich.Asset, albums []immich.Album, opts Options, rng 
 			Kind:       immich.PoolAlbum,
 			Clusters:   ClusterByTime(members, gap, opts.BurstMaxSpan, opts.BurstMaxPhotos),
 			SpreadDays: al.SpreadDays,
+			Exempt:     exempt,
 		})
 	}
 
@@ -162,9 +169,21 @@ func NewSampler(assets []immich.Asset, albums []immich.Album, opts Options, rng 
 	// Deterministic order so a seeded run is reproducible — map iteration is not.
 	sort.Slice(s.buckets, func(i, j int) bool { return s.buckets[i].Key < s.buckets[j].Key })
 
+	// Exempting an album from clustering must not buy it airtime. Weight counts moments, so an
+	// album whose bursts were never collapsed presents every frame as a separate moment and
+	// outranks a clustered album of the same size — the opposite of what the exemption is for,
+	// which is only that its timestamps cannot be trusted. Scale those buckets down by how densely
+	// the rest of the library clusters, so an exempt album competes as if it had been clustered
+	// at the library's own rate.
+	density := clusteredDensity(s.buckets)
 	for i := range s.buckets {
-		s.buckets[i].Weight = opts.weigh(s.buckets[i])
-		s.total += s.buckets[i].Weight
+		b := &s.buckets[i]
+		b.EffectiveMoments = float64(len(b.Clusters))
+		if b.Exempt && density > 1 {
+			b.EffectiveMoments = math.Max(1, b.EffectiveMoments/density)
+		}
+		b.Weight = opts.weigh(*b)
+		s.total += b.Weight
 	}
 	return s
 }
@@ -249,8 +268,8 @@ func (s *Sampler) remember(key string) {
 // many *distinct moments* it holds rather than how many frames. The exponent then compresses that,
 // and events are damped again explicitly.
 func (o Options) weigh(b Bucket) float64 {
-	moments := float64(len(b.Clusters))
-	if moments == 0 {
+	moments := b.EffectiveMoments
+	if moments <= 0 {
 		return 0
 	}
 
@@ -267,6 +286,23 @@ func (o Options) weigh(b Bucket) float64 {
 		w *= scale
 	}
 	return w
+}
+
+// clusteredDensity is the average number of photos a moment stands for, across the buckets that
+// were actually clustered.
+func clusteredDensity(buckets []Bucket) float64 {
+	photos, moments := 0, 0
+	for _, b := range buckets {
+		if b.Exempt {
+			continue
+		}
+		photos += b.Assets()
+		moments += len(b.Clusters)
+	}
+	if moments == 0 {
+		return 1
+	}
+	return float64(photos) / float64(moments)
 }
 
 func spreadDays(assets []immich.Asset) int {

@@ -3,6 +3,7 @@ package selection
 import (
 	"math/rand/v2"
 	"regexp"
+	"strconv"
 	"testing"
 	"time"
 
@@ -199,6 +200,40 @@ func TestExemptPatternDisablesClustering(t *testing.T) {
 	}
 }
 
+// Exempting an album from clustering means its timestamps cannot be trusted — not that it deserves
+// more airtime. Without compensation it would present every frame as a moment and outrank an
+// identical clustered album.
+func TestExemptAlbumDoesNotBuyAirtime(t *testing.T) {
+	// Same content in both: twelve bursts of ten frames, days apart. One album's name matches the
+	// exempt pattern, so only its bursts survive uncollapsed.
+	normal := burstyAlbum("holiday", 12, 10)
+	scans := burstyAlbum("holiday film", 12, 10)
+
+	opts := Options{
+		BurstGap:      2 * time.Minute,
+		ExemptPattern: regexp.MustCompile(`(?i)film`),
+		SizeExponent:  1,
+	}
+	s := NewSampler(append(normal.assets, scans.assets...),
+		[]immich.Album{normal.meta, scans.meta}, opts, rand.New(rand.NewPCG(2, 3)))
+
+	weights := map[string]float64{}
+	moments := map[string]int{}
+	for _, b := range s.Buckets() {
+		weights[b.Name] = b.Weight
+		moments[b.Name] = len(b.Clusters)
+	}
+
+	if moments["holiday"] != 12 || moments["holiday film"] != 120 {
+		t.Fatalf("expected 12 clustered moments and 120 uncollapsed, got %d and %d",
+			moments["holiday"], moments["holiday film"])
+	}
+	// Ten times the moments must not become ten times the airtime.
+	if ratio := weights["holiday film"] / weights["holiday"]; ratio > 1.5 {
+		t.Errorf("exempt album outweighs the identical clustered one by %.2fx", ratio)
+	}
+}
+
 func TestAvoidsImmediateRepeats(t *testing.T) {
 	a := album("a", 40, 400)
 	s := NewSampler(a.assets, []immich.Album{a.meta},
@@ -228,6 +263,28 @@ func id(t time.Time, name string) immich.Asset { return immich.Asset{ID: name, T
 type testAlbum struct {
 	meta   immich.Album
 	assets []immich.Asset
+}
+
+// burstyAlbum builds an album of bursts: each burst is frames seconds apart, bursts are days apart.
+// This is the shape clustering exists for, and the shape the even spread of album() lacks.
+func burstyAlbum(name string, bursts, frames int) testAlbum {
+	base := time.Date(2018, 3, 1, 10, 0, 0, 0, time.UTC)
+	var assets []immich.Asset
+	for b := range bursts {
+		start := base.Add(time.Duration(b) * 72 * time.Hour)
+		for f := range frames {
+			assets = append(assets, immich.Asset{
+				ID:       name + "-" + strconv.Itoa(b) + "-" + strconv.Itoa(f),
+				TakenAt:  start.Add(time.Duration(f*5) * time.Second),
+				AlbumIDs: []string{name},
+				Pools:    []immich.Pool{immich.PoolAlbum},
+			})
+		}
+	}
+	return testAlbum{
+		meta:   immich.Album{ID: name, Name: name, Assets: len(assets), SpreadDays: bursts * 3},
+		assets: assets,
+	}
 }
 
 // album builds a synthetic album of n assets spread evenly over the given number of days.

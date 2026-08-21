@@ -132,6 +132,8 @@ type bucket struct {
 	Kind    string  `json:"kind"`
 	Assets  int     `json:"assets"`
 	Moments int     `json:"moments"`
+	Counted float64 `json:"counted_moments"`
+	Exempt  bool    `json:"exempt"`
 	Spread  int     `json:"spread_days"`
 	Weight  float64 `json:"weight"`
 	Share   float64 `json:"share"`
@@ -156,6 +158,8 @@ func bucketsDTO(buckets []selection.Bucket, eventSpreadDays int) []bucket {
 			Kind:    string(b.Kind),
 			Assets:  b.Assets(),
 			Moments: len(b.Clusters),
+			Counted: b.EffectiveMoments,
+			Exempt:  b.Exempt,
 			Spread:  b.SpreadDays,
 			Weight:  b.Weight,
 			Share:   share,
