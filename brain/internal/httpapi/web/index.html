@@ -103,29 +103,31 @@
 	.tag { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-dim); }
 	.tag.event { color: var(--event); border-color: var(--event); }
 
-	/* Frame preview: what a television would show. Deliberately built from the same plan a TV
+	/* Frame preview: what a television would show. Scoped to #frame, not .frame — the cards above
+	   already use .frame for their image container, and a display:none on that selector silently
+	   blanked every thumbnail in the grid. Deliberately built from the same plan a TV
 	   client will consume, so tuning the look here means tuning it there. */
-	.frame { position: fixed; inset: 0; background: #000; z-index: 100; display: none; }
-	.frame.on { display: block; }
-	.frame .layer { position: absolute; inset: 0; opacity: 0; transition: opacity var(--fade, 1.5s) ease-in-out; }
-	.frame .layer.show { opacity: 1; }
-	.frame .backdrop { position: absolute; inset: 0; background-size: cover; background-position: center;
+	#frame { position: fixed; inset: 0; background: #000; z-index: 100; display: none; }
+	#frame.on { display: block; }
+	#frame .layer { position: absolute; inset: 0; opacity: 0; transition: opacity var(--fade, 1.5s) ease-in-out; }
+	#frame .layer.show { opacity: 1; }
+	#frame .backdrop { position: absolute; inset: 0; background-size: cover; background-position: center;
 	                   filter: blur(48px) brightness(.45); transform: scale(1.15); }
-	.frame .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+	#frame .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
 	                will-change: transform; }
-	.frame .caption { position: absolute; left: 3.5vw; bottom: 3.5vh; text-shadow: 0 2px 12px rgba(0,0,0,.9); }
-	.frame .caption .src { font-size: 2.1vh; font-weight: 600; letter-spacing: .01em; }
-	.frame .caption .sub { font-size: 1.6vh; opacity: .78; margin-top: .3vh; }
-	.frame .widget { position: absolute; text-shadow: 0 2px 12px rgba(0,0,0,.9); font-variant-numeric: tabular-nums; }
-	.frame .widget.top-left { top: 3.5vh; left: 3.5vw; }
-	.frame .widget.top-right { top: 3.5vh; right: 3.5vw; text-align: right; }
-	.frame .widget.bottom-right { bottom: 3.5vh; right: 3.5vw; text-align: right; }
-	.frame .widget .value { font-size: 4.2vh; font-weight: 300; line-height: 1; }
-	.frame .widget .label { font-size: 1.5vh; opacity: .7; }
-	.frame .hud { position: absolute; top: 3.5vh; left: 50%; transform: translateX(-50%);
+	#frame .caption { position: absolute; left: 3.5vw; bottom: 3.5vh; text-shadow: 0 2px 12px rgba(0,0,0,.9); }
+	#frame .caption .src { font-size: 2.1vh; font-weight: 600; letter-spacing: .01em; }
+	#frame .caption .sub { font-size: 1.6vh; opacity: .78; margin-top: .3vh; }
+	#frame .widget { position: absolute; text-shadow: 0 2px 12px rgba(0,0,0,.9); font-variant-numeric: tabular-nums; }
+	#frame .widget.top-left { top: 3.5vh; left: 3.5vw; }
+	#frame .widget.top-right { top: 3.5vh; right: 3.5vw; text-align: right; }
+	#frame .widget.bottom-right { bottom: 3.5vh; right: 3.5vw; text-align: right; }
+	#frame .widget .value { font-size: 4.2vh; font-weight: 300; line-height: 1; }
+	#frame .widget .label { font-size: 1.5vh; opacity: .7; }
+	#frame .hud { position: absolute; top: 3.5vh; left: 50%; transform: translateX(-50%);
 	              font-size: 1.5vh; opacity: 0; transition: opacity .3s; background: rgba(0,0,0,.6);
 	              padding: .6vh 1.4vw; border-radius: 999px; }
-	.frame:hover .hud, .frame.paused .hud { opacity: .85; }
+	#frame:hover .hud, #frame.paused .hud { opacity: .85; }
 
 	.notice { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent);
 	          border-radius: 4px; background: var(--panel); margin-bottom: 16px; font-size: 13px; }
