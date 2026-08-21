@@ -11,6 +11,8 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"sort"
@@ -20,8 +22,10 @@ import (
 	"time"
 
 	"chromatrope/brain/internal/config"
+	"chromatrope/brain/internal/httpapi"
 	"chromatrope/brain/internal/immich"
 	"chromatrope/brain/internal/immich/pg"
+	"chromatrope/brain/internal/media"
 	"chromatrope/brain/internal/playlist"
 	"chromatrope/brain/internal/selection"
 	"chromatrope/brain/internal/store"
@@ -40,6 +44,7 @@ func run() error {
 	seed := flag.Uint64("seed", 0, "random seed; 0 picks one, any other value makes the run reproducible")
 	device := flag.String("device", "cli", "device name recorded in playback history (plan)")
 	record := flag.Bool("record", false, "write the drawn slots into playback history (plan)")
+	addr := flag.String("addr", ":8477", "address the HTTP server listens on (serve)")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -57,9 +62,11 @@ func run() error {
 		return probe(ctx, cfg)
 	case "plan":
 		return plan(ctx, cfg, *slots, *seed, *device, *record)
+	case "serve":
+		return serve(ctx, cfg, *addr)
 	default:
 		return fmt.Errorf("usage: brain [-config path] " +
-			"{users | probe | plan [-n slots] [-seed n] [-device name] [-record]}")
+			"{serve [-addr :port] | users | probe | plan [-n slots] [-seed n] [-device name] [-record]}")
 	}
 }
 
@@ -182,6 +189,63 @@ func probe(ctx context.Context, cfg *config.Config) error {
 	return nil
 }
 
+// serve runs the HTTP surface: the render plan a frame consumes, and the admin UI that tunes it.
+func serve(ctx context.Context, cfg *config.Config, addr string) error {
+	s, err := open(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer s.store.Close()
+
+	hist, err := store.Open(cfg.Store.Path)
+	if err != nil {
+		return err
+	}
+	defer hist.Close()
+
+	planner, err := playlist.New(ctx, s.store, hist, cfg)
+	if err != nil {
+		return err
+	}
+	proxy := media.New(cfg.Immich.API)
+
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           httpapi.New(planner, s.store, hist, proxy, cfg).Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	slog.Info("brain listening", "addr", addr, "viewers", s.describe(),
+		"media", proxy.Configured())
+	if !proxy.Configured() {
+		slog.Warn("immich api key not configured: image bytes cannot be served yet")
+	}
+
+	// Warm the library snapshot before the first request, so opening the admin UI does not stall
+	// on a cold pool assembly.
+	go func() {
+		if _, _, _, err := planner.Library(ctx); err != nil {
+			slog.Error("initial library load failed", "error", err)
+		}
+	}()
+
+	errs := make(chan error, 1)
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			errs <- err
+		}
+	}()
+
+	select {
+	case err := <-errs:
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return srv.Shutdown(shutdown)
+	}
+}
+
 // plan draws slots the way the slideshow would, and shows why each one was chosen.
 func plan(ctx context.Context, cfg *config.Config, slots int, seed uint64, device string, record bool) error {
 	s, err := open(ctx, cfg)
@@ -196,7 +260,10 @@ func plan(ctx context.Context, cfg *config.Config, slots int, seed uint64, devic
 	}
 	defer hist.Close()
 
-	planner := playlist.New(s.store, hist, cfg)
+	planner, err := playlist.New(ctx, s.store, hist, cfg)
+	if err != nil {
+		return err
+	}
 	fmt.Printf("  showing the library of: %s\n\n", s.describe())
 
 	drawn, diag, err := planner.Plan(ctx, playlist.Options{

@@ -1,0 +1,265 @@
+// Package httpapi is the brain's HTTP surface: the render plan a frame consumes, the settings the
+// admin UI edits, and the image bytes both of them display.
+package httpapi
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"chromatrope/brain/internal/config"
+	"chromatrope/brain/internal/immich"
+	"chromatrope/brain/internal/media"
+	"chromatrope/brain/internal/playlist"
+	"chromatrope/brain/internal/store"
+)
+
+// Server wires the brain's parts to HTTP routes.
+type Server struct {
+	planner *playlist.Planner
+	src     immich.Source
+	hist    *store.Store
+	media   *media.Proxy
+	cfg     *config.Config
+}
+
+// New builds the server.
+func New(planner *playlist.Planner, src immich.Source, hist *store.Store, proxy *media.Proxy, cfg *config.Config) *Server {
+	return &Server{planner: planner, src: src, hist: hist, media: proxy, cfg: cfg}
+}
+
+// Handler returns the routed handler.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /api/status", s.status)
+	mux.HandleFunc("GET /api/users", s.users)
+	mux.HandleFunc("GET /api/buckets", s.buckets)
+	mux.HandleFunc("GET /api/settings", s.getSettings)
+	mux.HandleFunc("PUT /api/settings", s.putSettings)
+	mux.HandleFunc("POST /api/refresh", s.refresh)
+
+	// /api/plan previews without recording; /api/next is what a frame consumes. Keeping them
+	// separate is what stops the admin UI's constant re-planning from poisoning playback history.
+	mux.HandleFunc("GET /api/plan", s.plan(false))
+	mux.HandleFunc("GET /api/next", s.plan(true))
+	mux.HandleFunc("POST /api/shown", s.shown)
+
+	mux.HandleFunc("GET /media/{id}", s.serveMedia)
+	mux.Handle("GET /", assets())
+
+	return logging(mux)
+}
+
+func (s *Server) status(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	viewers, err := s.src.ResolveViewers(ctx, s.cfg.Immich.Viewers)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	albums, assets, takenAt, err := s.planner.Library(ctx)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	stats, err := s.hist.Stats(ctx)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	cachedItems, cachedBytes := s.media.Stats()
+
+	names := make([]string, 0, len(viewers))
+	for _, u := range viewers {
+		names = append(names, u.Label())
+	}
+
+	portraits := 0
+	for _, a := range assets {
+		if a.IsPortrait() {
+			portraits++
+		}
+	}
+
+	ok(w, map[string]any{
+		"viewers":          names,
+		"all_users":        len(viewers) == 0,
+		"albums":           len(albums),
+		"pool_assets":      len(assets),
+		"portraits":        portraits,
+		"library_taken_at": takenAt,
+		"media_configured": s.media.Configured(),
+		"history": map[string]any{
+			"plays":   stats.Records,
+			"assets":  stats.Assets,
+			"devices": stats.Devices,
+			"latest":  nullableTime(stats.Latest),
+		},
+		"media_cache": map[string]any{"items": cachedItems, "bytes": cachedBytes},
+	})
+}
+
+func (s *Server) users(w http.ResponseWriter, r *http.Request) {
+	users, err := s.src.Users(r.Context())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(users))
+	for _, u := range users {
+		out = append(out, map[string]any{
+			"id": u.ID, "name": u.Name, "email": u.Email, "admin": u.Admin,
+		})
+	}
+	ok(w, out)
+}
+
+// buckets explains what the sampler believes about the library: what it will draw from, how often,
+// and why. This is the view that makes the weighting arithmetic arguable rather than mysterious.
+func (s *Server) buckets(w http.ResponseWriter, r *http.Request) {
+	buckets, err := s.planner.BucketView(r.Context())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	ok(w, bucketsDTO(buckets, s.planner.Settings().EventSpreadDays))
+}
+
+func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
+	ok(w, s.planner.Settings())
+}
+
+func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
+	sel := s.planner.Settings()
+	if err := json.NewDecoder(r.Body).Decode(&sel); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.planner.UpdateSettings(r.Context(), sel); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	ok(w, s.planner.Settings())
+}
+
+// refresh drops the library snapshot, for when photos were added and the operator is impatient.
+func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
+	s.planner.Invalidate()
+	if _, _, _, err := s.planner.Library(r.Context()); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	ok(w, map[string]any{"refreshed": true})
+}
+
+func (s *Server) plan(record bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n := intParam(r, "n", 12)
+		if n > 200 {
+			n = 200
+		}
+		seed, _ := strconv.ParseUint(r.URL.Query().Get("seed"), 10, 64)
+
+		device := r.URL.Query().Get("device")
+		if device == "" && record {
+			fail(w, http.StatusBadRequest, errors.New("device is required when requesting slots to play"))
+			return
+		}
+
+		slots, diag, err := s.planner.Plan(r.Context(), playlist.Options{
+			Device: device,
+			Slots:  n,
+			Seed:   seed,
+			Record: record,
+		})
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		ok(w, planDTO(slots, diag))
+	}
+}
+
+// shown records what a frame actually displayed, which may differ from what it was given: a viewer
+// can skip a slot, and history that records intent drifts away from what anyone saw.
+func (s *Server) shown(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Device  string `json:"device"`
+		AssetID string `json:"asset_id"`
+		Source  string `json:"source"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.Device == "" || body.AssetID == "" {
+		fail(w, http.StatusBadRequest, errors.New("device and asset_id are required"))
+		return
+	}
+	if err := s.hist.Record(r.Context(), body.Device, body.AssetID, body.Source, time.Now()); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) serveMedia(w http.ResponseWriter, r *http.Request) {
+	size := media.SizePreview
+	if r.URL.Query().Get("size") == string(media.SizeThumbnail) {
+		size = media.SizeThumbnail
+	}
+	s.media.Serve(w, r, r.PathValue("id"), size)
+}
+
+// helpers
+
+func ok(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("write response", "error", err)
+	}
+}
+
+func fail(w http.ResponseWriter, code int, err error) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+func intParam(r *http.Request, name string, def int) int {
+	if v, err := strconv.Atoi(r.URL.Query().Get(name)); err == nil && v > 0 {
+		return v
+	}
+	return def
+}
+
+func nullableTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
+}
+
+func encodeThumbHash(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+func logging(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		next.ServeHTTP(w, r)
+		if r.URL.Path != "/" {
+			slog.Debug("request", "method", r.Method, "path", r.URL.Path,
+				"took", time.Since(started).Round(time.Millisecond))
+		}
+	})
+}

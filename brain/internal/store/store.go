@@ -37,7 +37,44 @@ CREATE TABLE IF NOT EXISTS shown (
 );
 CREATE INDEX IF NOT EXISTS shown_at_idx    ON shown(shown_at);
 CREATE INDEX IF NOT EXISTS shown_asset_idx ON shown(asset_id, shown_at);
+
+CREATE TABLE IF NOT EXISTS setting (
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
 `
+
+// Settings the admin UI edits live here rather than in the YAML file.
+//
+// The split is deliberate: the config file carries what an operator sets up once — credentials,
+// hosts, paths — while these are the knobs someone turns while watching a screen. Writing tuning
+// changes back into YAML would mean rewriting a hand-maintained file, comments and all, every time
+// a slider moves.
+const settingsKey = "selection"
+
+// SaveSettings stores the tunable settings as JSON.
+func (s *Store) SaveSettings(ctx context.Context, raw []byte) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO setting (key, value) VALUES (?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, settingsKey, string(raw))
+	if err != nil {
+		return fmt.Errorf("save settings: %w", err)
+	}
+	return nil
+}
+
+// LoadSettings returns the stored settings, or nil when the admin UI has never saved any.
+func (s *Store) LoadSettings(ctx context.Context) ([]byte, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM setting WHERE key = ?`, settingsKey).Scan(&value)
+	switch {
+	case err == sql.ErrNoRows:
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("load settings: %w", err)
+	}
+	return []byte(value), nil
+}
 
 // Open prepares the state database, creating it if necessary.
 func Open(path string) (*Store, error) {

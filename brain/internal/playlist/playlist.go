@@ -6,7 +6,9 @@ package playlist
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"sync"
 	"time"
@@ -56,6 +58,7 @@ type Planner struct {
 
 	mu       sync.Mutex
 	snapshot *snapshot
+	sel      config.Selection // live tuning, editable from the admin UI
 }
 
 // snapshot is the library as last read. Assembling it costs a fraction of a second next to the
@@ -66,9 +69,56 @@ type snapshot struct {
 	takenAt time.Time
 }
 
-// New wires a planner.
-func New(src immich.Source, hist *store.Store, cfg *config.Config) *Planner {
-	return &Planner{src: src, hist: hist, cfg: cfg}
+// New wires a planner. Settings saved by the admin UI take precedence over the config file: the
+// file is what an operator sets up once, the stored settings are what somebody tuned while
+// watching a screen.
+func New(ctx context.Context, src immich.Source, hist *store.Store, cfg *config.Config) (*Planner, error) {
+	p := &Planner{src: src, hist: hist, cfg: cfg, sel: cfg.Selection}
+
+	saved, err := hist.LoadSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if saved != nil {
+		sel := cfg.Selection
+		if err := json.Unmarshal(saved, &sel); err != nil {
+			// Stored settings that no longer parse must not stop the slideshow: fall back to the
+			// file and say so, rather than refusing to start on a screen nobody is looking at.
+			slog.Warn("ignoring unreadable saved settings, using the config file", "error", err)
+		} else if err := sel.Compile(); err != nil {
+			slog.Warn("ignoring invalid saved settings, using the config file", "error", err)
+		} else {
+			p.sel = sel
+		}
+	}
+	return p, nil
+}
+
+// Settings returns the live tuning parameters.
+func (p *Planner) Settings() config.Selection {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.sel
+}
+
+// UpdateSettings validates, applies and persists new tuning parameters.
+func (p *Planner) UpdateSettings(ctx context.Context, sel config.Selection) error {
+	sel.Normalise()
+	if err := sel.Compile(); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(sel)
+	if err != nil {
+		return fmt.Errorf("encode settings: %w", err)
+	}
+	if err := p.hist.SaveSettings(ctx, raw); err != nil {
+		return err
+	}
+
+	p.mu.Lock()
+	p.sel = sel
+	p.mu.Unlock()
+	return nil
 }
 
 // Library returns the current snapshot, refreshing it when stale.
@@ -126,6 +176,20 @@ func (p *Planner) viewerIDs(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
+// BucketView returns what the sampler currently believes about the library: every bucket it would
+// draw from, with the weight that decides how often. The admin UI renders this to make the
+// weighting arguable instead of mysterious.
+func (p *Planner) BucketView(ctx context.Context) ([]selection.Bucket, error) {
+	albums, assets, _, err := p.Library(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Weights do not depend on the stream of random numbers, so a fixed seed keeps this view
+	// stable between refreshes rather than jittering for no reason.
+	rng := rand.New(rand.NewPCG(1, 2))
+	return selection.NewSampler(assets, albums, p.Settings().Options(), rng).Buckets(), nil
+}
+
 // Options tune a single plan.
 type Options struct {
 	Device string
@@ -156,7 +220,7 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	}
 	libraryTime := time.Since(stage)
 
-	sel := p.cfg.Selection
+	sel := p.Settings()
 
 	stage = time.Now()
 	recent, err := p.hist.ShownSince(ctx, time.Now().Add(-time.Duration(sel.HistoryWindow)))

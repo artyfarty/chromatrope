@@ -6,6 +6,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -38,14 +39,14 @@ type Store struct {
 // This catches what burst clustering structurally cannot: near-duplicates spread across years
 // rather than seconds — the same view photographed on five separate trips.
 type Diversity struct {
-	Enabled *bool `yaml:"enabled"`
+	Enabled *bool `yaml:"enabled" json:"enabled"`
 	// ReferenceSlots is how many recently shown assets a candidate is compared against.
-	ReferenceSlots int `yaml:"reference_slots"`
+	ReferenceSlots int `yaml:"reference_slots" json:"reference_slots"`
 	// Neighbours is how many nearest neighbours to pull per reference.
-	Neighbours int `yaml:"neighbours"`
+	Neighbours int `yaml:"neighbours" json:"neighbours"`
 	// MaxDistance is the cosine distance below which two images count as "the same look". On the
 	// reference library, near neighbours sit around 0.05 and the population median is 0.45.
-	MaxDistance float64 `yaml:"max_distance"`
+	MaxDistance float64 `yaml:"max_distance" json:"max_distance"`
 }
 
 // On reports the effective setting.
@@ -54,17 +55,17 @@ func (d Diversity) On() bool { return d.Enabled == nil || *d.Enabled }
 // Selection holds the knobs of the selection model. What each one does, and the tension between
 // them, is documented in docs/selection-model.md — this struct is only their home.
 type Selection struct {
-	BurstGap           Duration           `yaml:"burst_gap"`
-	ExemptAlbumPattern string             `yaml:"exempt_album_pattern"`
-	SizeExponent       float64            `yaml:"size_exponent"`
-	EventSpreadDays    int                `yaml:"event_spread_days"`
-	EventDamping       float64            `yaml:"event_damping"`
-	AvoidRepeatWindow  int                `yaml:"avoid_repeat_window"`
-	Pools              map[string]float64 `yaml:"pools"`
+	BurstGap           Duration           `yaml:"burst_gap" json:"burst_gap"`
+	ExemptAlbumPattern string             `yaml:"exempt_album_pattern" json:"exempt_album_pattern"`
+	SizeExponent       float64            `yaml:"size_exponent" json:"size_exponent"`
+	EventSpreadDays    int                `yaml:"event_spread_days" json:"event_spread_days"`
+	EventDamping       float64            `yaml:"event_damping" json:"event_damping"`
+	AvoidRepeatWindow  int                `yaml:"avoid_repeat_window" json:"avoid_repeat_window"`
+	Pools              map[string]float64 `yaml:"pools" json:"pools"`
 
 	// HistoryWindow is how long an asset stays "recently seen" and is passed over.
-	HistoryWindow Duration  `yaml:"history_window"`
-	Diversity     Diversity `yaml:"diversity"`
+	HistoryWindow Duration  `yaml:"history_window" json:"history_window"`
+	Diversity     Diversity `yaml:"diversity" json:"diversity"`
 
 	exempt *regexp.Regexp // compiled at load so a bad pattern fails at startup, not mid-slideshow
 }
@@ -95,6 +96,25 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 	if err := node.Decode(&s); err != nil {
 		return fmt.Errorf("duration must be a string like \"90s\": %w", err)
 	}
+	return d.parse(s)
+}
+
+// MarshalJSON renders the duration the way it is written in config, so the admin UI round-trips
+// "2m" rather than a count of nanoseconds nobody can read.
+func (d Duration) MarshalJSON() ([]byte, error) {
+	return []byte(`"` + time.Duration(d).String() + `"`), nil
+}
+
+// UnmarshalJSON accepts the same duration strings as the config file.
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return fmt.Errorf("duration must be a string like \"90s\": %w", err)
+	}
+	return d.parse(s)
+}
+
+func (d *Duration) parse(s string) error {
 	parsed, err := time.ParseDuration(s)
 	if err != nil {
 		return fmt.Errorf("parse duration %q: %w", s, err)
@@ -180,16 +200,64 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("invalid config %s: %w", path, err)
 	}
 
-	// An unparseable pattern must stop the brain now rather than silently disable clustering
-	// exemptions on a library that depends on them.
-	if p := cfg.Selection.ExemptAlbumPattern; p != "" {
-		re, err := regexp.Compile(p)
-		if err != nil {
-			return nil, fmt.Errorf("invalid config %s: selection.exempt_album_pattern: %w", path, err)
-		}
-		cfg.Selection.exempt = re
+	if err := cfg.Selection.Compile(); err != nil {
+		return nil, fmt.Errorf("invalid config %s: %w", path, err)
 	}
 	return &cfg, nil
+}
+
+// Compile prepares the derived state of the selection settings.
+//
+// An unparseable pattern must fail here rather than silently disabling clustering exemptions on a
+// library that depends on them — and because these settings are also edited live from the admin
+// UI, the same validation has to be callable at runtime, not only at startup.
+func (s *Selection) Compile() error {
+	s.exempt = nil
+	if s.ExemptAlbumPattern == "" {
+		return nil
+	}
+	re, err := regexp.Compile(s.ExemptAlbumPattern)
+	if err != nil {
+		return fmt.Errorf("selection.exempt_album_pattern: %w", err)
+	}
+	s.exempt = re
+	return nil
+}
+
+// Normalise clamps settings arriving from the admin UI into sane ranges, so a slider dragged to an
+// extreme cannot wedge the sampler.
+func (s *Selection) Normalise() {
+	if s.BurstGap < 0 {
+		s.BurstGap = 0
+	}
+	s.SizeExponent = clamp(s.SizeExponent, 0, 1)
+	s.EventDamping = clamp(s.EventDamping, 0, 0.95)
+	if s.EventSpreadDays < 0 {
+		s.EventSpreadDays = 0
+	}
+	if s.AvoidRepeatWindow < 0 {
+		s.AvoidRepeatWindow = 0
+	}
+	if s.HistoryWindow < 0 {
+		s.HistoryWindow = 0
+	}
+	if s.Diversity.ReferenceSlots < 0 {
+		s.Diversity.ReferenceSlots = 0
+	}
+	if s.Diversity.Neighbours < 0 {
+		s.Diversity.Neighbours = 0
+	}
+	s.Diversity.MaxDistance = clamp(s.Diversity.MaxDistance, 0, 1)
+}
+
+func clamp(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
 // applyDefaults fills in the settings a user should not have to think about on day one. The

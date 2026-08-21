@@ -1,0 +1,168 @@
+package httpapi
+
+import (
+	"time"
+
+	"chromatrope/brain/internal/playlist"
+	"chromatrope/brain/internal/selection"
+)
+
+// The render plan is the contract between the brain and whatever displays it. Keep it explicit and
+// versioned: the brain may get cleverer about selection without an APK rebuild only for as long as
+// this shape stays stable.
+const planVersion = 1
+
+type planResponse struct {
+	Version int         `json:"version"`
+	Slots   []slot      `json:"slots"`
+	Diag    diagnostics `json:"diagnostics"`
+}
+
+type slot struct {
+	AssetID string `json:"asset_id"`
+
+	// Source is what the frame shows as a label: the album a photo came from, or the pool that
+	// qualified it.
+	Source string `json:"source"`
+	Pool   string `json:"pool"`
+	// Burst is how many near-identical frames this moment stood in for. A frame may want to hint at
+	// it; a person tuning the model definitely wants to see it.
+	Burst int `json:"burst"`
+
+	TakenAt time.Time `json:"taken_at"`
+	City    string    `json:"city,omitempty"`
+	Country string    `json:"country,omitempty"`
+
+	Width    int  `json:"width"`
+	Height   int  `json:"height"`
+	Portrait bool `json:"portrait"`
+
+	// ThumbHash decodes to a blurred preview in a few dozen bytes, so a client can paint something
+	// plausible instantly — including on the first frame after a cold start, before any image has
+	// been fetched.
+	ThumbHash string `json:"thumbhash,omitempty"`
+
+	// Faces are already normalised to fractions of the displayed image, so no client ever has to
+	// know about Immich's detector-frame coordinates.
+	Faces []face `json:"faces,omitempty"`
+
+	Media mediaURLs `json:"media"`
+}
+
+type face struct {
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+	W    float64 `json:"w"`
+	H    float64 `json:"h"`
+	Area float64 `json:"area"`
+}
+
+type mediaURLs struct {
+	Preview   string `json:"preview"`
+	Thumbnail string `json:"thumbnail"`
+}
+
+type diagnostics struct {
+	PoolAssets      int    `json:"pool_assets"`
+	Buckets         int    `json:"buckets"`
+	Moments         int    `json:"moments"`
+	ExcludedRecent  int    `json:"excluded_recent"`
+	ExcludedSimilar int    `json:"excluded_similar"`
+	DistinctSources int    `json:"distinct_sources"`
+	Seed            uint64 `json:"seed"`
+	LibraryAgeMs    int64  `json:"library_age_ms"`
+
+	Timings map[string]int64 `json:"timings_ms"`
+}
+
+func planDTO(slots []playlist.Slot, diag playlist.Diagnostics) planResponse {
+	out := planResponse{
+		Version: planVersion,
+		Slots:   make([]slot, 0, len(slots)),
+		Diag: diagnostics{
+			PoolAssets:      diag.PoolAssets,
+			Buckets:         diag.Buckets,
+			Moments:         diag.Moments,
+			ExcludedRecent:  diag.ExcludedRecent,
+			ExcludedSimilar: diag.ExcludedSimilar,
+			DistinctSources: diag.DistinctSources,
+			Seed:            diag.Seed,
+			LibraryAgeMs:    diag.LibraryAge.Milliseconds(),
+			Timings: map[string]int64{
+				"library":    diag.LibraryTime.Milliseconds(),
+				"history":    diag.HistoryTime.Milliseconds(),
+				"similarity": diag.SimilarTime.Milliseconds(),
+				"draw":       diag.DrawTime.Milliseconds(),
+				"faces":      diag.FacesTime.Milliseconds(),
+				"total":      diag.Elapsed.Milliseconds(),
+			},
+		},
+	}
+
+	for _, s := range slots {
+		item := slot{
+			AssetID:   s.Asset.ID,
+			Source:    s.Source,
+			Pool:      string(s.Pool),
+			Burst:     s.Burst,
+			TakenAt:   s.Asset.TakenAt,
+			City:      s.Asset.City,
+			Country:   s.Asset.Country,
+			Width:     s.Asset.Width,
+			Height:    s.Asset.Height,
+			Portrait:  s.Asset.IsPortrait(),
+			ThumbHash: encodeThumbHash(s.Asset.ThumbHash),
+			Media: mediaURLs{
+				Preview:   "/media/" + s.Asset.ID + "?size=preview",
+				Thumbnail: "/media/" + s.Asset.ID + "?size=thumbnail",
+			},
+		}
+		for _, f := range s.Faces {
+			x, y, w, h := f.Rect()
+			item.Faces = append(item.Faces, face{X: x, Y: y, W: w, H: h, Area: f.Area()})
+		}
+		out.Slots = append(out.Slots, item)
+	}
+	return out
+}
+
+type bucket struct {
+	Key     string  `json:"key"`
+	Name    string  `json:"name"`
+	Kind    string  `json:"kind"`
+	Assets  int     `json:"assets"`
+	Moments int     `json:"moments"`
+	Spread  int     `json:"spread_days"`
+	Weight  float64 `json:"weight"`
+	Share   float64 `json:"share"`
+	Event   bool    `json:"event"`
+}
+
+func bucketsDTO(buckets []selection.Bucket, eventSpreadDays int) []bucket {
+	total := 0.0
+	for _, b := range buckets {
+		total += b.Weight
+	}
+
+	out := make([]bucket, 0, len(buckets))
+	for _, b := range buckets {
+		share := 0.0
+		if total > 0 {
+			share = b.Weight / total
+		}
+		out = append(out, bucket{
+			Key:     b.Key,
+			Name:    b.Name,
+			Kind:    string(b.Kind),
+			Assets:  b.Assets(),
+			Moments: len(b.Clusters),
+			Spread:  b.SpreadDays,
+			Weight:  b.Weight,
+			Share:   share,
+			// Reported rather than recomputed in the browser: the threshold that decides this is a
+			// setting, and two places deciding it separately is how they drift apart.
+			Event: eventSpreadDays > 0 && b.SpreadDays <= eventSpreadDays,
+		})
+	}
+	return out
+}

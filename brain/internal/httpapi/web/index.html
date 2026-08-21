@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chromatrope</title>
+<style>
+	:root {
+		--bg: #14131a;
+		--panel: #1c1b25;
+		--panel-2: #232231;
+		--line: #322f42;
+		--ink: #e9e6f2;
+		--ink-dim: #9d97b5;
+		--accent: #d7a25f;
+		--accent-2: #6fa8c7;
+		--event: #c77f6f;
+	}
+	* { box-sizing: border-box; }
+	body {
+		margin: 0;
+		background: var(--bg);
+		color: var(--ink);
+		font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+	}
+	header {
+		display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+		padding: 18px 24px; border-bottom: 1px solid var(--line); background: var(--panel);
+	}
+	h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .02em; }
+	h1 span { color: var(--accent); }
+	.status { color: var(--ink-dim); font-size: 13px; display: flex; gap: 18px; flex-wrap: wrap; }
+	.status b { color: var(--ink); font-weight: 600; }
+
+	main { display: grid; grid-template-columns: 320px 1fr; gap: 0; align-items: start; }
+	@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+	aside {
+		padding: 20px 24px; border-right: 1px solid var(--line);
+		position: sticky; top: 0; max-height: 100vh; overflow-y: auto;
+	}
+	section { margin-bottom: 26px; }
+	h2 {
+		font-size: 11px; text-transform: uppercase; letter-spacing: .12em;
+		color: var(--ink-dim); margin: 0 0 12px; font-weight: 600;
+	}
+	label { display: block; margin-bottom: 14px; }
+	.label-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+	.label-row span:last-child { color: var(--accent); font-variant-numeric: tabular-nums; }
+	.hint { color: var(--ink-dim); font-size: 12px; margin-top: 2px; }
+	input[type=range] { width: 100%; accent-color: var(--accent); }
+	input[type=text], input[type=number] {
+		width: 100%; padding: 6px 8px; background: var(--panel-2); color: var(--ink);
+		border: 1px solid var(--line); border-radius: 5px; font: inherit;
+	}
+	.check { display: flex; align-items: center; gap: 8px; }
+	.check input { accent-color: var(--accent); }
+	button {
+		font: inherit; padding: 8px 14px; border-radius: 6px; cursor: pointer;
+		background: var(--accent); color: #221a0e; border: 0; font-weight: 600;
+	}
+	button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); font-weight: 400; }
+	button:disabled { opacity: .5; cursor: default; }
+	.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+	.content { padding: 20px 24px; min-width: 0; }
+	.tabs { display: flex; gap: 6px; margin-bottom: 16px; }
+	.tabs button { background: transparent; border: 1px solid var(--line); color: var(--ink-dim); font-weight: 500; }
+	.tabs button.on { background: var(--panel-2); color: var(--ink); border-color: var(--accent); }
+
+	.diag { display: flex; gap: 20px; flex-wrap: wrap; color: var(--ink-dim); font-size: 13px; margin-bottom: 16px; }
+	.diag b { color: var(--ink); }
+
+	.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+	.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+	.card .frame { position: relative; aspect-ratio: 4 / 3; background: var(--panel-2); }
+	.card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+	.card .missing {
+		width: 100%; height: 100%; display: grid; place-items: center;
+		color: var(--ink-dim); font-size: 12px; text-align: center; padding: 10px;
+	}
+	.badge {
+		position: absolute; top: 6px; left: 6px; padding: 2px 6px; border-radius: 4px;
+		background: rgba(20,19,26,.82); font-size: 11px; color: var(--ink);
+	}
+	.badge.right { left: auto; right: 6px; }
+	.face { position: absolute; border: 1.5px solid var(--accent-2); border-radius: 3px; pointer-events: none; }
+	.meta { padding: 8px 10px; font-size: 12px; }
+	.meta .src { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.meta .sub { color: var(--ink-dim); display: flex; justify-content: space-between; gap: 8px; }
+
+	table { width: 100%; border-collapse: collapse; font-size: 13px; }
+	th { text-align: left; font-weight: 600; color: var(--ink-dim); font-size: 11px;
+	     text-transform: uppercase; letter-spacing: .08em; padding: 6px 8px; }
+	td { padding: 6px 8px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+	td.name { font-variant-numeric: normal; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.bar { height: 6px; background: var(--accent); border-radius: 3px; min-width: 2px; }
+	.tag { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-dim); }
+	.tag.event { color: var(--event); border-color: var(--event); }
+
+	.notice { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent);
+	          border-radius: 4px; background: var(--panel); margin-bottom: 16px; font-size: 13px; }
+	.err { border-left-color: #c66; }
+</style>
+</head>
+<body>
+<header>
+	<h1>chroma<span>trope</span></h1>
+	<div class="status" id="status">connecting…</div>
+</header>
+
+<main>
+	<aside>
+		<section>
+			<h2>Bursts</h2>
+			<label>
+				<div class="label-row"><span>Burst gap</span><span id="burst_gap-v"></span></div>
+				<input type="range" id="burst_gap" min="0" max="600" step="10">
+				<div class="hint">Photos closer than this share one slot.</div>
+			</label>
+			<label>
+				<div class="label-row"><span>Exempt albums</span></div>
+				<input type="text" id="exempt_album_pattern" placeholder="regex, e.g. film|scan">
+				<div class="hint">Albums whose timestamps are unreliable skip clustering.</div>
+			</label>
+		</section>
+
+		<section>
+			<h2>Airtime</h2>
+			<label>
+				<div class="label-row"><span>Size exponent</span><span id="size_exponent-v"></span></div>
+				<input type="range" id="size_exponent" min="0" max="1" step="0.05">
+				<div class="hint">1 = proportional to size (big albums dominate), 0 = every album equal.</div>
+			</label>
+			<label>
+				<div class="label-row"><span>Event damping</span><span id="event_damping-v"></span></div>
+				<input type="range" id="event_damping" min="0" max="0.95" step="0.05">
+			</label>
+			<label>
+				<div class="label-row"><span>Event threshold</span><span id="event_spread_days-v"></span></div>
+				<input type="range" id="event_spread_days" min="0" max="365" step="5">
+				<div class="hint">Albums spanning fewer days than this read as one event.</div>
+			</label>
+		</section>
+
+		<section>
+			<h2>Repetition</h2>
+			<label>
+				<div class="label-row"><span>History window</span><span id="history_window-v"></span></div>
+				<input type="range" id="history_window" min="0" max="336" step="6">
+				<div class="hint">Hours before a photo may return.</div>
+			</label>
+			<label class="check">
+				<input type="checkbox" id="diversity_enabled">
+				<span>Visual diversity</span>
+			</label>
+			<label>
+				<div class="label-row"><span>Similarity cutoff</span><span id="max_distance-v"></span></div>
+				<input type="range" id="max_distance" min="0" max="0.5" step="0.01">
+				<div class="hint">Veto anything this close to the last few shown. Near-duplicates sit near 0.05.</div>
+			</label>
+		</section>
+
+		<div class="actions">
+			<button id="save">Save settings</button>
+			<button class="ghost" id="refresh">Reload library</button>
+		</div>
+	</aside>
+
+	<div class="content">
+		<div class="tabs">
+			<button data-tab="plan" class="on">Preview</button>
+			<button data-tab="buckets">Sources</button>
+		</div>
+		<div id="notices"></div>
+		<div id="panel"></div>
+	</div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = { settings: null, tab: 'plan', mediaOK: false, busy: false };
+
+const KNOBS = [
+	{ id: 'burst_gap',         kind: 'seconds' },
+	{ id: 'size_exponent',     kind: 'float'   },
+	{ id: 'event_damping',     kind: 'float'   },
+	{ id: 'event_spread_days', kind: 'int', unit: ' d' },
+	{ id: 'history_window',    kind: 'hours'   },
+	{ id: 'max_distance',      kind: 'float', path: ['diversity', 'max_distance'] },
+];
+
+async function api(path, opts) {
+	const res = await fetch(path, opts);
+	if (!res.ok) {
+		let detail = res.statusText;
+		try { detail = (await res.json()).error || detail; } catch {}
+		throw new Error(detail);
+	}
+	return res.status === 204 ? null : res.json();
+}
+
+function notice(msg, isError) {
+	$('notices').innerHTML = msg
+		? `<div class="notice${isError ? ' err' : ''}">${escapeHTML(msg)}</div>` : '';
+}
+
+function escapeHTML(s) {
+	return String(s).replace(/[&<>"']/g, (c) =>
+		({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Durations travel as Go duration strings ("2m", "72h0m0s"), so the sliders work in plain seconds
+// and hours and convert at the edges rather than parsing anything clever.
+function parseDuration(s) {
+	let total = 0;
+	for (const [, n, unit] of String(s || '').matchAll(/([\d.]+)(ns|us|ms|s|m|h)/g)) {
+		const mult = { ns: 1e-9, us: 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 }[unit];
+		total += parseFloat(n) * mult;
+	}
+	return total;
+}
+
+function humanSeconds(sec) {
+	if (sec === 0) return 'off';
+	if (sec < 60) return sec + 's';
+	if (sec < 3600) return (sec / 60) + 'm';
+	return (sec / 3600) + 'h';
+}
+
+function knobValue(k) {
+	const el = $(k.id);
+	const raw = parseFloat(el.value);
+	if (k.kind === 'seconds') return { store: raw + 's', label: humanSeconds(raw) };
+	if (k.kind === 'hours') return { store: raw + 'h', label: raw === 0 ? 'off' : raw + 'h' };
+	if (k.kind === 'int') return { store: Math.round(raw), label: Math.round(raw) + (k.unit || '') };
+	return { store: raw, label: raw.toFixed(2) };
+}
+
+function readSettings() {
+	const s = structuredClone(state.settings);
+	for (const k of KNOBS) {
+		const { store } = knobValue(k);
+		if (k.path) s[k.path[0]][k.path[1]] = store;
+		else s[k.id] = store;
+	}
+	s.exempt_album_pattern = $('exempt_album_pattern').value;
+	s.diversity.enabled = $('diversity_enabled').checked;
+	return s;
+}
+
+function writeSettings(s) {
+	state.settings = s;
+	for (const k of KNOBS) {
+		const value = k.path ? s[k.path[0]][k.path[1]] : s[k.id];
+		const el = $(k.id);
+		if (k.kind === 'seconds') el.value = parseDuration(value);
+		else if (k.kind === 'hours') el.value = parseDuration(value) / 3600;
+		else el.value = value;
+		syncLabel(k);
+	}
+	$('exempt_album_pattern').value = s.exempt_album_pattern || '';
+	$('diversity_enabled').checked = s.diversity.enabled !== false;
+}
+
+function syncLabel(k) {
+	const el = $(k.id + '-v');
+	if (el) el.textContent = knobValue(k).label;
+}
+
+async function loadStatus() {
+	const s = await api('/api/status');
+	state.mediaOK = s.media_configured;
+	const who = s.all_users ? 'everyone' : (s.viewers.join(', ') || 'nobody');
+	$('status').innerHTML = `
+		<span>showing <b>${escapeHTML(who)}</b></span>
+		<span><b>${s.pool_assets.toLocaleString()}</b> photos in <b>${s.albums}</b> albums</span>
+		<span><b>${s.portraits.toLocaleString()}</b> portraits</span>
+		<span>history: <b>${s.history.plays.toLocaleString()}</b> plays on <b>${s.history.devices}</b> devices</span>`;
+	if (!s.media_configured) {
+		notice('Immich API key is not configured, so previews fall back to placeholders. ' +
+		       'Set immich.api.base_url and api_key to see actual photos.');
+	}
+}
+
+async function showPlan() {
+	const plan = await api('/api/plan?n=24');
+	const d = plan.diagnostics;
+	const t = d.timings_ms;
+
+	const cards = plan.slots.map((slot) => {
+		const shape = slot.portrait ? 'portrait' : (slot.width ? 'landscape' : 'unknown shape');
+		const place = [slot.city, slot.country].filter(Boolean).join(', ');
+		const img = state.mediaOK
+			? `<img loading="lazy" src="${slot.media.thumbnail}" alt="">`
+			: `<div class="missing">no API key<br>${escapeHTML(slot.asset_id.slice(0, 8))}</div>`;
+		// Face rectangles are drawn over the crop to make the coordinate-frame normalisation
+		// visible: if boxes ever drift to the top-left, the wrong frame is being divided by.
+		const faces = slot.faces ? slot.faces.map((f) =>
+			`<div class="face" style="left:${f.x * 100}%;top:${f.y * 100}%;width:${f.w * 100}%;height:${f.h * 100}%"></div>`
+		).join('') : '';
+		return `<div class="card">
+			<div class="frame">${img}${faces}
+				${slot.burst > 1 ? `<div class="badge">1 of ${slot.burst}</div>` : ''}
+				${slot.pool !== 'album' ? `<div class="badge right">${escapeHTML(slot.pool)}</div>` : ''}
+			</div>
+			<div class="meta">
+				<div class="src" title="${escapeHTML(slot.source)}">${escapeHTML(slot.source)}</div>
+				<div class="sub">
+					<span>${slot.taken_at.slice(0, 10)}</span>
+					<span>${escapeHTML(place || shape)}</span>
+				</div>
+			</div>
+		</div>`;
+	}).join('');
+
+	$('panel').innerHTML = `
+		<div class="diag">
+			<span><b>${d.distinct_sources}</b> sources in ${plan.slots.length} slots</span>
+			<span><b>${d.moments.toLocaleString()}</b> moments from ${d.pool_assets.toLocaleString()} photos</span>
+			<span>vetoed <b>${d.excluded_recent}</b> recent, <b>${d.excluded_similar}</b> look-alikes</span>
+			<span>${t.total} ms (library ${t.library}, similarity ${t.similarity}, draw ${t.draw})</span>
+		</div>
+		<div class="grid">${cards}</div>`;
+}
+
+async function showBuckets() {
+	const buckets = (await api('/api/buckets')).sort((a, b) => b.share - a.share);
+	const max = buckets.length ? buckets[0].share : 1;
+	const rows = buckets.slice(0, 60).map((b) => `
+		<tr>
+			<td class="name" title="${escapeHTML(b.name)}">${escapeHTML(b.name)}</td>
+			<td><span class="tag${b.event ? ' event' : ''}">${b.event ? 'event' : 'collection'}</span></td>
+			<td>${b.assets.toLocaleString()}</td>
+			<td>${b.moments.toLocaleString()}</td>
+			<td>${b.spread_days.toLocaleString()} d</td>
+			<td>${(b.share * 100).toFixed(2)}%</td>
+			<td style="width:120px"><div class="bar" style="width:${(b.share / max) * 100}%"></div></td>
+		</tr>`).join('');
+
+	$('panel').innerHTML = `
+		<div class="diag"><span><b>${buckets.length}</b> sources the sampler draws from</span></div>
+		<table>
+			<thead><tr>
+				<th>Source</th><th>Shape</th><th>Photos</th><th>Moments</th><th>Spread</th><th>Share</th><th></th>
+			</tr></thead>
+			<tbody>${rows}</tbody>
+		</table>`;
+}
+
+async function render() {
+	if (state.busy) return;
+	state.busy = true;
+	try {
+		await (state.tab === 'plan' ? showPlan() : showBuckets());
+		if (state.mediaOK) notice('');
+	} catch (err) {
+		notice(err.message, true);
+	} finally {
+		state.busy = false;
+	}
+}
+
+async function save() {
+	$('save').disabled = true;
+	try {
+		writeSettings(await api('/api/settings', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(readSettings()),
+		}));
+		await render();
+	} catch (err) {
+		notice(err.message, true);
+	} finally {
+		$('save').disabled = false;
+	}
+}
+
+for (const k of KNOBS) $(k.id).addEventListener('input', () => syncLabel(k));
+$('save').addEventListener('click', save);
+$('refresh').addEventListener('click', async () => {
+	$('refresh').disabled = true;
+	try { await api('/api/refresh', { method: 'POST' }); await loadStatus(); await render(); }
+	catch (err) { notice(err.message, true); }
+	finally { $('refresh').disabled = false; }
+});
+for (const tab of document.querySelectorAll('.tabs button')) {
+	tab.addEventListener('click', () => {
+		document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b === tab));
+		state.tab = tab.dataset.tab;
+		render();
+	});
+}
+
+(async function start() {
+	try {
+		writeSettings(await api('/api/settings'));
+		await loadStatus();
+		await render();
+	} catch (err) {
+		notice(err.message, true);
+	}
+})();
+</script>
+</body>
+</html>
