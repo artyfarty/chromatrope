@@ -407,24 +407,31 @@ func (s *Store) hydrate(ctx context.Context, ids, viewers, albumIDs []string) ([
 	return assets, rows.Err()
 }
 
-// Rendition returns where Immich put a generated rendition of an asset.
+// RenditionInfo returns where Immich put a generated rendition of an asset, and the shape that
+// rendition is supposed to display as.
 //
 // Paths are stored as absolute paths inside Immich's own container (`/data/thumbs/...`), so the
 // caller maps them onto wherever it mounted the same volume. Following the pointer the database
 // gives us is not an extra coupling to Immich's internals — guessing the directory layout would be.
-func (s *Store) Rendition(ctx context.Context, assetID string, kind immich.Rendition) (string, error) {
-	var path string
+func (s *Store) RenditionInfo(ctx context.Context, assetID string, kind immich.Rendition) (immich.RenditionInfo, error) {
+	var info immich.RenditionInfo
 	err := s.pool.QueryRow(ctx, `
-		SELECT path FROM asset_file
-		WHERE "assetId" = $1::uuid AND type = $2
-		LIMIT 1`, assetID, string(kind)).Scan(&path)
+		SELECT f.path,
+		       COALESCE(a.width, 0), COALESCE(a.height, 0),
+		       COALESCE(e.orientation, '')
+		FROM asset_file f
+		JOIN asset a ON a.id = f."assetId"
+		LEFT JOIN asset_exif e ON e."assetId" = f."assetId"
+		WHERE f."assetId" = $1::uuid AND f.type = $2
+		LIMIT 1`, assetID, string(kind)).
+		Scan(&info.Path, &info.Width, &info.Height, &info.Orientation)
 	switch {
 	case err == pgx.ErrNoRows:
-		return "", immich.ErrNoRendition
+		return immich.RenditionInfo{}, immich.ErrNoRendition
 	case err != nil:
-		return "", fmt.Errorf("look up %s rendition: %w", kind, err)
+		return immich.RenditionInfo{}, fmt.Errorf("look up %s rendition: %w", kind, err)
 	}
-	return path, nil
+	return info, nil
 }
 
 // SimilarTo finds assets that look like the given references.

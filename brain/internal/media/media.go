@@ -40,6 +40,16 @@ type Server struct {
 	root   string
 	prefix string
 
+	// fixOrientation repairs renditions whose pixels are sideways; unknownRotation is the fallback
+	// direction for assets whose EXIF tag never recorded one.
+	fixOrientation  bool
+	unknownRotation rotation
+	orientation     orientationStats
+
+	// corrected caches repaired images, since repairing means a decode and a re-encode.
+	correctedMu sync.Mutex
+	corrected   map[string][]byte
+
 	api *apiFallback
 }
 
@@ -47,9 +57,12 @@ type Server struct {
 // with a message saying what to set.
 func New(src immich.Source, cfg config.Immich) *Server {
 	s := &Server{
-		src:    src,
-		root:   strings.TrimRight(cfg.MediaRoot, "/"),
-		prefix: strings.TrimRight(cfg.MediaPathPrefix, "/"),
+		src:             src,
+		root:            strings.TrimRight(cfg.MediaRoot, "/"),
+		prefix:          strings.TrimRight(cfg.MediaPathPrefix, "/"),
+		fixOrientation:  cfg.OrientationFixed(),
+		unknownRotation: parseRotation(cfg.UnknownRotation),
+		corrected:       map[string][]byte{},
 	}
 	if cfg.API.BaseURL != "" && cfg.API.APIKey != "" {
 		s.api = newAPIFallback(cfg.API)
@@ -60,8 +73,10 @@ func New(src immich.Source, cfg config.Immich) *Server {
 // Describe reports which transports are available, for the status endpoint.
 func (s *Server) Describe() map[string]any {
 	return map[string]any{
-		"disk": s.root != "",
-		"api":  s.api != nil,
+		"disk":                 s.root != "",
+		"api":                  s.api != nil,
+		"orientation_checked":  s.orientation.checked.Load(),
+		"orientation_repaired": s.orientation.corrected.Load(),
 	}
 }
 
@@ -92,14 +107,25 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, assetID string, k
 }
 
 func (s *Server) serveFromDisk(w http.ResponseWriter, r *http.Request, assetID string, kind immich.Rendition) error {
-	stored, err := s.src.Rendition(r.Context(), assetID, kind)
+	info, err := s.src.RenditionInfo(r.Context(), assetID, kind)
 	if err != nil {
 		return err
 	}
 
-	local, err := s.localPath(stored)
+	local, err := s.localPath(info.Path)
 	if err != nil {
 		return err
+	}
+
+	cacheKey := assetID + "/" + string(kind)
+	if s.fixOrientation {
+		s.correctedMu.Lock()
+		fixed, ok := s.corrected[cacheKey]
+		s.correctedMu.Unlock()
+		if ok {
+			write(w, entry{body: fixed, contentType: "image/jpeg"})
+			return nil
+		}
 	}
 
 	f, err := os.Open(local)
@@ -108,16 +134,34 @@ func (s *Server) serveFromDisk(w http.ResponseWriter, r *http.Request, assetID s
 	}
 	defer f.Close()
 
-	info, err := f.Stat()
+	stat, err := f.Stat()
 	if err != nil {
 		return err
+	}
+
+	if s.fixOrientation {
+		fixed, err := correctOrientation(f, info, s.unknownRotation, &s.orientation)
+		if err != nil {
+			return err
+		}
+		if fixed != nil {
+			s.correctedMu.Lock()
+			s.corrected[cacheKey] = fixed
+			s.correctedMu.Unlock()
+			write(w, entry{body: fixed, contentType: "image/jpeg"})
+			return nil
+		}
+		// Untouched after all — rewind past the header the check consumed.
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
 	}
 
 	// ServeContent gives conditional requests and ranges for free, and streams rather than reading
 	// the file into memory — the operating system's page cache is a better image cache than
 	// anything worth writing here.
 	w.Header().Set("Cache-Control", "public, max-age=86400")
-	http.ServeContent(w, r, filepath.Base(local), info.ModTime(), f)
+	http.ServeContent(w, r, filepath.Base(local), stat.ModTime(), f)
 	return nil
 }
 

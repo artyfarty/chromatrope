@@ -174,9 +174,22 @@ type Immich struct {
 	// the volume at the same path makes the rewrite a no-op, which is the arrangement to aim for.
 	MediaPathPrefix string `yaml:"media_path_prefix"`
 
+	// FixOrientation repairs renditions whose pixels are sideways because preview generation
+	// dropped the EXIF orientation tag without rotating first. Defaults to true: the check costs a
+	// header read, and only the affected images pay for a decode.
+	FixOrientation *bool `yaml:"fix_orientation"`
+	// UnknownRotation is the direction to turn images whose EXIF orientation was never recorded —
+	// "cw" (the common camera case), "ccw", or "none" to leave that cohort alone.
+	UnknownRotation string `yaml:"unknown_rotation"`
+
 	// RefreshInterval is how often the library snapshot is rebuilt. Assembling the pool costs a
 	// fraction of a second next to the database, but doing it per request would be silly.
 	RefreshInterval Duration `yaml:"refresh_interval"`
+}
+
+// OrientationFixed resolves the tri-state pointer into the effective setting.
+func (i Immich) OrientationFixed() bool {
+	return i.FixOrientation == nil || *i.FixOrientation
 }
 
 // PartnersIncluded resolves the tri-state pointer into the effective setting.

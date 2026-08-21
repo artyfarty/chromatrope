@@ -21,6 +21,21 @@ const (
 // ErrNoRendition means Immich has no such rendition for the asset yet.
 var ErrNoRendition = errors.New("no such rendition")
 
+// RenditionInfo is a generated image plus the shape it should display as.
+type RenditionInfo struct {
+	Path string
+
+	// Width and Height are the asset's post-orientation display dimensions, straight from Immich's
+	// own metadata. They are authoritative: when the file on disk decodes to their transpose, the
+	// pixels are rotated and the orientation tag was lost somewhere upstream.
+	Width, Height int
+
+	// Orientation is the raw EXIF value Immich recorded — 1..8 when known, and in real libraries
+	// frequently empty or an invalid "0". It answers *which way* to rotate; the dimensions answer
+	// *whether* to.
+	Orientation string
+}
+
 // PoolSpec describes which assets should form the playback set. It is deliberately declarative:
 // both transports must be able to satisfy it, and the config UI edits exactly these fields.
 type PoolSpec struct {
@@ -72,14 +87,15 @@ type Source interface {
 	// every asset that has faces.
 	Faces(ctx context.Context, assetIDs []string) (map[string][]Face, error)
 
-	// Rendition returns the on-disk path of a generated rendition, as Immich recorded it.
+	// RenditionInfo returns where a generated rendition lives, plus what shape it is supposed to
+	// be. The shape is what makes the orientation defect detectable rather than a guess.
 	//
 	// The path is in Immich's own filesystem namespace (it stores absolute container paths), so a
 	// caller has to map it onto wherever it mounted the same volume.
 	//
 	// Returns ErrNoRendition when Immich has not generated that rendition yet — a new upload whose
 	// thumbnails are still queued is normal, not an error worth failing a slot over.
-	Rendition(ctx context.Context, assetID string, kind Rendition) (string, error)
+	RenditionInfo(ctx context.Context, assetID string, kind Rendition) (RenditionInfo, error)
 
 	// SimilarTo returns assets that look like the given references, using the library's own
 	// semantic embeddings: for each reference its nearest neighbours, keeping those closer than
