@@ -4,10 +4,29 @@ Two independent de-risking spikes before committing to the M1 build. Each has an
 bar, so the outcome is a decision rather than an impression. They can run in either order; the
 database spike needs no TV at all.
 
-## Spike A — Immich database
+## Spike A — Immich database — **PASSED** (2026-08-21)
 
 **Question:** can the brain get everything the selection model needs from Immich's database, faster
 and more simply than over the API, and are the embeddings usable?
+
+**Result: yes, decisively.** Against a production library of ~45 k assets on Immich 3.0.1:
+
+- full album pool with per-asset attribution and EXIF in **one 232 ms query** — the API path needs a
+  paginated request sequence per album;
+- every face box for every portrait in **63 ms** — the same data over the API cost roughly 13 minutes
+  in the predecessor project, which is why face bias was shelved there;
+- the sampler's entire album-shape input (size + temporal spread per album) in **66 ms**, and it
+  confirms the design premise: albums separate cleanly into events (days) and collections (years);
+- CLIP embeddings on 98.6 % of assets, vchord-indexed, **7.5 ms warm** per nearest-neighbour query,
+  with near neighbours at cosine 0.047–0.067 against a population median of 0.449.
+
+Findings are written up in [immich-integration.md](immich-integration.md) (schema map, timings),
+[selection-model.md](selection-model.md) (album shape, diversity axis) and
+[portrait-rendering.md](portrait-rendering.md) (face-frame statistics, orientation cohorts). Two
+corrections to inherited knowledge came out of it: the ML face frame is **not** capped around
+1440–2160 px, and the orientation defect is deterministically detectable rather than a heuristic.
+
+The original protocol follows, for reference and for re-runs after Immich upgrades.
 
 Steps:
 

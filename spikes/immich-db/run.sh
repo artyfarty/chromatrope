@@ -30,12 +30,21 @@ for sql in "$@"; do
 	echo "=============================================================="
 
 	# The SQL is streamed over stdin so it never lands on the remote disk.
-	# \timing is enabled so every probe reports its own wall-clock cost.
+	#
+	# This runs against a production library, so the session is fenced before the probe is even
+	# read: the transaction mode makes any accidental write fail rather than apply, and the two
+	# timeouts mean a badly-shaped probe dies on its own instead of sitting on the server. Keep
+	# these here rather than in the .sql files, so every future spike inherits them.
 	ssh "$SSH_HOST" "
 		set -a; . $IMMICH_ENV; set +a
 		docker exec -i -e PGPASSWORD=\"\$DB_PASSWORD\" $DB_CTR \
 			psql -U \"\${DB_USERNAME:-postgres}\" -d \"\${DB_DATABASE_NAME:-immich}\" \
-			     -v ON_ERROR_STOP=1 --pset pager=off -q -c '\\timing on' -f -
+			     -v ON_ERROR_STOP=1 --pset pager=off -q \
+			     -c 'SET default_transaction_read_only = on' \
+			     -c \"SET statement_timeout = '${ASCR_STATEMENT_TIMEOUT:-20s}'\" \
+			     -c \"SET lock_timeout = '2s'\" \
+			     -c 'SET idle_in_transaction_session_timeout = 10000' \
+			     -c '\\timing on' -f -
 	" < "$sql"
 
 	echo

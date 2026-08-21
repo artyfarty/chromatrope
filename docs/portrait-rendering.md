@@ -19,15 +19,20 @@ When a portrait has detected faces, narrow the pan range so the subject stays in
 start the pan from the side away from the face. With multiple faces, bias toward the largest box or
 the centre of mass — visually fine for small groups.
 
-Sizing expectation from the predecessor project: only about **39 %** of portraits in a real library
-had any ML-detected face. Face bias therefore must be a refinement layered on the uniform pan, never
-a precondition for cinematic treatment — the majority path is the plain pan.
+Measured on the reference library (Immich 3.0.1, ~42 k images): **14 082 portraits, of which 3 966
+have a visible detected face — 28 %**. The predecessor project measured ~39 % by a slightly
+different count; either way, **the majority of portraits have no face data**. Face bias is therefore
+a refinement layered on the uniform pan, never a precondition for cinematic treatment.
+
+Unlike in the predecessor project, the cost of face data is no longer an argument against using it:
+every face box for every portrait comes back in one 63 ms query (see
+[immich-integration.md](immich-integration.md)), rather than one HTTP request per portrait.
 
 ### The coordinate-frame trap
 
-Immich's face bounding boxes are **not** in the original asset's coordinate system. They are in the
-frame of the downscaled preview the ML ran on, which Immich caps somewhere around 1440–2160 px on the
-long side regardless of the original:
+Immich's face bounding boxes are **not** necessarily in the original asset's coordinate system. They
+are in the frame of whatever image the ML actually ran on, which is usually — but *not always* — a
+downscaled preview:
 
 ```
 asset.width / height           → original dimensions          (e.g. 4000×6000)
@@ -39,6 +44,16 @@ Normalise against **`face.imageWidth`/`imageHeight`**, never against the asset d
 project the resulting 0..1 fraction onto whatever is actually displayed. Getting this wrong shifts
 every box consistently toward the upper-left, because the naïve ratio treats the coordinates as too
 small a fraction of the image.
+
+Measured on the reference library, 32 478 visible face rows:
+
+- **68 % (22 005) have a frame that differs from the asset's dimensions**, 32 % happen to match.
+  So a naïve implementation would look correct on a third of the library — which is exactly how this
+  bug survives casual testing.
+- The ML frame's long side ranges from 160 to **6 687 px**. The predecessor's note that Immich caps
+  it around 1440–2160 is **not true in general** — detections in this library ran at full resolution
+  too. Never derive the frame from an assumed cap; always read `imageWidth`/`imageHeight` off the
+  face row itself.
 
 Whether the boxes are stored pre- or post-EXIF-rotation was never rigorously proven; sampling
 suggested Immich normalises before storing. If boxes come out misaligned specifically on
@@ -57,6 +72,37 @@ rotating the pixels first (seen with some HEIC sources, re-scans, and certain ca
 **Diagnosis.** Open the asset in Immich's own web UI. Sideways there too → server-side; a *Refresh
 metadata* / *Regenerate thumbnail* usually fixes it. Correct there but sideways for us → our decode
 path.
+
+**Where it lives, measured.** Orientation cohorts across the reference library's images:
+
+| `asset_exif.orientation` | assets | stored landscape | stored portrait |
+| --- | ---: | ---: | ---: |
+| *(empty)* | 12 109 | 7 809 | 3 665 |
+| `1` (upright) | 11 683 | 9 283 | 1 972 |
+| `3` (180°) | 9 402 | 9 386 | 1 |
+| `6` (90° CW) | 7 650 | 6 | 7 582 |
+| `0` (**not a valid EXIF value**) | 1 406 | 853 | 553 |
+| `8` (90° CCW) | 309 | 0 | 307 |
+| `7` | 2 | 0 | 2 |
+
+Two conclusions fall out:
+
+1. **`asset.width`/`height` are post-orientation display dimensions** — the rotated cohorts (`6`,
+   `8`) are stored as portrait almost without exception. Immich's own metadata therefore tells us
+   the *correct* shape, independently of what the served JPEG decodes to.
+2. The suspect population is the **empty and `0` cohorts** (~13.5 k assets): assets whose EXIF
+   orientation was never recorded or was recorded as an invalid `0`. That is where a preview
+   generated without a rotation tag lands.
+
+**This makes detection deterministic.** The brain decodes the rendition it is about to serve and
+compares its aspect with Immich's `width`/`height`. If they are transposed, the pixels are rotated —
+no guesswork, no heuristics on image content, and it is a one-off cost off the playback path.
+
+The remaining open question is **direction** for the EXIF-less cohort: a transposed shape says the
+image is rotated but not which way. For assets with orientation `6`/`8` the tag answers it; for the
+empty/`0` cohort the fallback is a fixed default (clockwise is the common camera case) plus a
+per-asset override in config. Worth confirming against a handful of real examples before choosing
+the default.
 
 **Why it is cheap to fix now.** In the predecessor app this was deferred because the fix meant
 re-reading EXIF from the stream on the client and rotating bitmaps in the hot path, with a benchmark

@@ -30,6 +30,47 @@ An integration test that runs the guard against a live instance is the cheapest 
 membership *with attribution*, EXIF (place, orientation, camera), detected faces with their bounding
 boxes and the frame those boxes were measured in, and CLIP embeddings for diversity sampling.
 
+### Schema map (measured against Immich 3.0.1, Postgres 14)
+
+v3 uses **singular** table names; a v2-era guess (`assets`, `albums_assets_assets`, `exif`,
+`asset_faces`) will find nothing. Quoted camelCase column names are mandatory.
+
+| What | Where |
+| --- | --- |
+| Assets | `asset` — `id`, `type`, `localDateTime`, `fileCreatedAt`, `width`, `height`, `isFavorite`, `originalPath`, `deletedAt`, `visibility` (enum, `timeline`), `isOffline`, `duration`, `stackId`, `duplicateId`, **`thumbhash`** |
+| Album membership | `album_asset` (`albumId`, `assetId`), indexed both ways; album names in `album.albumName` |
+| EXIF / place / rating | `asset_exif` — `orientation`, `city`, `state`, `country`, `dateTimeOriginal`, `rating`, `latitude`/`longitude`, `timeZone`, `make`/`model` |
+| Faces | `asset_face` — `boundingBoxX1..Y2`, **`imageWidth`/`imageHeight`** (the frame the box lives in), `personId`, `isVisible`, `deletedAt` |
+| CLIP embeddings | `smart_search` (`assetId`, `embedding vector(512)`), indexed by `clip_index` — vchordrq, cosine |
+| Face embeddings | `face_search` + `face_index` |
+| Rendered files on disk | `asset_file` (`type` ∈ `preview`, `thumbnail`, `fullsize`, `encoded_video`, `sidecar`; `path`) |
+
+Filter for playable stills: `deletedAt IS NULL AND visibility = 'timeline' AND isOffline = false AND
+type = 'IMAGE'`.
+
+### Measured cost (real library: ~45 k live assets, ~42 k images, 323 albums)
+
+| Query | Time |
+| --- | --- |
+| Full album pool — every album asset with attribution, EXIF, dimensions, thumbhash, in one query (19 868 rows) | **232 ms** |
+| Per-album size and temporal spread — the sampler's entire input | **66 ms** |
+| Every face box for every portrait, one query (5 719 rows) | **63 ms** |
+| CLIP nearest-neighbour, cold / warm | **432 ms / 7.5 ms** |
+
+For comparison, the same face data over the HTTP API costs one request per portrait — roughly 13
+minutes of warm-up in the predecessor project. Pool assembly over the API costs one paginated
+request sequence *per album*. This is the measurement that justifies [adr/0002](adr/0002-brain-placement.md).
+
+Two things the probe turned up that are worth building on:
+
+- **`asset.thumbhash` is populated for every asset** — a few dozen bytes that decode to a blurred
+  preview. Ship it in the render plan and the TV can paint a plausible placeholder instantly, with
+  no network round-trip, which is also the answer for the first frame after a cold start.
+- **`asset_file` gives on-disk paths** for `preview`/`fullsize` renditions. If the brain mounts
+  Immich's media volume read-only, it can serve bytes without touching the API at all. Treat this as
+  an optimisation to consider later, not a requirement: it trades a second coupling to Immich's
+  internals for lower latency.
+
 ## HTTP API path (image bytes, and the full fallback)
 
 Auth is the `x-api-key` header; shared-link mode uses a `key`/`slug` query parameter instead. Response

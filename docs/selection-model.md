@@ -60,6 +60,28 @@ These two mechanisms are **in deliberate tension** — variety across events ver
 collections — and the tuning between them is the actual product decision. Keep both knobs exposed
 rather than baking in one balance.
 
+### The reference library confirms the premise
+
+Per-album size and temporal spread, measured in a single 66 ms query (top of the distribution):
+
+| assets | spread (days) | reads as |
+| ---: | ---: | --- |
+| 1 378 | 12 | a single trip — the largest album is an **event** |
+| 914 | 3 685 | a ten-year **collection** |
+| 668 | 2 165 | a collection |
+| 643 | 12 | an event |
+| 618 | 3 | an event |
+| 565 | 8 | an event |
+| 334 | 0 | a single day |
+
+The two shapes are cleanly separable and the largest album in the library is an event — precisely the
+case that floods a flat pool. The spread signal is therefore a real feature of the data, not a
+theory: albums cluster at either "days" or "years", with little in between.
+
+For scale: ~42 k images, 19 868 of them in at least one album across 323 albums, 16 228 portraits.
+The whole pool with attribution assembles in 232 ms, so the sampler can afford to reconsider the
+entire library rather than working from a cached shortlist.
+
 ## Things the database makes possible that the API did not
 
 Immich stores CLIP embeddings for its smart search. With the brain co-located (see
@@ -75,6 +97,17 @@ Immich stores CLIP embeddings for its smart search. With the brain co-located (s
 Treat these as extensions of the sampler's scoring, not as a separate mode: the sampler should end up
 scoring candidates on several axes (pool weight, temporal spread, recency of display, visual
 distance) rather than accumulating parallel special cases.
+
+**Measured, and affordable.** 45 012 of 45 639 live assets carry a CLIP embedding (98.6 %), indexed
+by vchord (`clip_index`, cosine). A nearest-neighbour query costs **432 ms cold and 7.5 ms warm**, so
+diversity scoring per slot is free in practice.
+
+The metric separates: for a probe asset, its nearest neighbours sit at cosine distance **0.047–0.067**
+while the population median is **0.449** (p05 0.295, p95 0.566). More telling than the numbers — the
+near neighbours were taken in 2020, 2021, 2022, 2023 and 2025. **Temporal clustering could never have
+caught them**, because visual near-duplicates in a photo library are spread across years, not
+seconds. That is the gap this axis fills, and it is the argument for scoring on visual distance in
+addition to time rather than instead of it.
 
 ## History and dedup
 
