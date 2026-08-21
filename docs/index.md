@@ -9,6 +9,7 @@ This is the index of project documentation. Read the relevant doc here **before*
 | [immich-integration.md](immich-integration.md) | Reading Immich: the DB-first path, the HTTP API fallback, Immich v3 API quirks, schema-guard requirements, least-privilege access. |
 | [portrait-rendering.md](portrait-rendering.md) | Portrait handling: Ken Burns pan, face bias, the face-bbox coordinate-frame gotcha, the EXIF-orientation defect and how the brain fixes it. |
 | [brain-api.md](brain-api.md) | The brain's HTTP surface: the render plan a frame consumes, playback feedback, media proxying, and the tuning endpoints behind the admin console. |
+| [deployment.md](deployment.md) | Running the brain as a sidecar beside Immich: what it needs from the host, the two things that will bite, and measured numbers. |
 | [spike-protocol.md](spike-protocol.md) | The M0 de-risking spikes (device rendering + Immich DB) and their pass/fail criteria. |
 | [adr/0001-rendering-engine.md](adr/0001-rendering-engine.md) | Decision: native Compose + GL ES for the scene, WebView only as an escape hatch. |
 | [adr/0002-brain-placement.md](adr/0002-brain-placement.md) | Decision: the brain is a Go service co-located with Immich, reading its DB, not an in-app Kotlin module. |

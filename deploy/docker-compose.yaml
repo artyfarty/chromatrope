@@ -20,6 +20,11 @@ services:
     container_name: chromatrope_brain
     restart: unless-stopped
 
+    # Runs as the host user that owns the config and the state directory. The image has its own
+    # unprivileged user, but a container reading a 0600 config written by a human needs to be that
+    # human — the alternative is loosening permissions on a file holding a database password.
+    user: "${BRAIN_UID:-1000}:${BRAIN_GID:-1000}"
+
     environment:
       TZ: ${TZ:-UTC}
 
@@ -29,8 +34,11 @@ services:
       - ${IMMICH_UPLOAD_LOCATION:?set IMMICH_UPLOAD_LOCATION in .env}:/data:ro
       # Configuration, read-only: credentials belong to the host, not to the image.
       - ./config.yaml:/etc/chromatrope/config.yaml:ro
-      # The brain's own state: playback history and the settings the console edits.
-      - state:/var/lib/chromatrope
+      # The brain's own state: playback history and the settings the console edits. A bind mount
+      # rather than a named volume, so its ownership is something a person set rather than
+      # something Docker decided (named volumes are created root-owned, which a non-root container
+      # then cannot write).
+      - ./state:/var/lib/chromatrope
 
     ports:
       - "${BRAIN_PORT:-8477}:8477"
@@ -49,9 +57,6 @@ services:
     # It reads a photo library and serves images; it has no business gaining privileges.
     security_opt:
       - no-new-privileges:true
-
-volumes:
-  state:
 
 networks:
   # Immich's own network, created by its compose project. External so this stack never tries to
