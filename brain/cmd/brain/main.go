@@ -207,18 +207,19 @@ func serve(ctx context.Context, cfg *config.Config, addr string) error {
 	if err != nil {
 		return err
 	}
-	proxy := media.New(cfg.Immich.API)
+	mediaSrv := media.New(s.store, cfg.Immich)
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           httpapi.New(planner, s.store, hist, proxy, cfg).Handler(),
+		Handler:           httpapi.New(planner, s.store, hist, mediaSrv, cfg).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	transports := mediaSrv.Describe()
 	slog.Info("brain listening", "addr", addr, "viewers", s.describe(),
-		"media", proxy.Configured())
-	if !proxy.Configured() {
-		slog.Warn("immich api key not configured: image bytes cannot be served yet")
+		"media_from_disk", transports["disk"], "media_via_api", transports["api"])
+	if transports["disk"] == false && transports["api"] == false {
+		slog.Warn("no media transport configured: set immich.media_root (sidecar) or immich.api.*")
 	}
 
 	// Warm the library snapshot before the first request, so opening the admin UI does not stall

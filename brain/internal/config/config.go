@@ -139,6 +139,14 @@ type Immich struct {
 	// frame showing both is the expected reading.
 	IncludePartners *bool `yaml:"include_partners"`
 
+	// MediaRoot is where Immich's media volume is mounted for the brain. Set it when running as a
+	// sidecar and image bytes are read straight off disk — no credential, no network hop, and a
+	// frame keeps playing while immich_server restarts. Empty falls back to the HTTP API.
+	MediaRoot string `yaml:"media_root"`
+	// MediaPathPrefix is what Immich's stored paths begin with inside its own container. Mounting
+	// the volume at the same path makes the rewrite a no-op, which is the arrangement to aim for.
+	MediaPathPrefix string `yaml:"media_path_prefix"`
+
 	// RefreshInterval is how often the library snapshot is rebuilt. Assembling the pool costs a
 	// fraction of a second next to the database, but doing it per request would be silly.
 	RefreshInterval Duration `yaml:"refresh_interval"`
@@ -305,6 +313,9 @@ func (c *Config) applyDefaults() {
 
 	if c.Store.Path == "" {
 		c.Store.Path = "chromatrope.db"
+	}
+	if c.Immich.MediaPathPrefix == "" {
+		c.Immich.MediaPathPrefix = "/data"
 	}
 	if c.Immich.RefreshInterval == 0 {
 		c.Immich.RefreshInterval = Duration(15 * time.Minute)

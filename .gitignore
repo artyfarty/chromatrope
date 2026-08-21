@@ -48,3 +48,7 @@ dist/
 *.db
 *.db-shm
 *.db-wal
+
+# Deployment secrets and host-specific env
+/deploy/config.yaml
+/deploy/.env

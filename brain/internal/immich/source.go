@@ -1,6 +1,25 @@
 package immich
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// Rendition names one of the derivative images Immich generates for an asset.
+type Rendition string
+
+const (
+	// RenditionPreview is the display-sized rendition — the right size for a 1080p frame, and the
+	// one a slideshow should normally show.
+	RenditionPreview Rendition = "preview"
+	// RenditionThumbnail is the small one, for grids.
+	RenditionThumbnail Rendition = "thumbnail"
+	// RenditionFullsize exists only for some assets.
+	RenditionFullsize Rendition = "fullsize"
+)
+
+// ErrNoRendition means Immich has no such rendition for the asset yet.
+var ErrNoRendition = errors.New("no such rendition")
 
 // PoolSpec describes which assets should form the playback set. It is deliberately declarative:
 // both transports must be able to satisfy it, and the config UI edits exactly these fields.
@@ -52,6 +71,15 @@ type Source interface {
 	// Faces returns detected faces for the given assets, keyed by asset id. Passing no ids means
 	// every asset that has faces.
 	Faces(ctx context.Context, assetIDs []string) (map[string][]Face, error)
+
+	// Rendition returns the on-disk path of a generated rendition, as Immich recorded it.
+	//
+	// The path is in Immich's own filesystem namespace (it stores absolute container paths), so a
+	// caller has to map it onto wherever it mounted the same volume.
+	//
+	// Returns ErrNoRendition when Immich has not generated that rendition yet — a new upload whose
+	// thumbnails are still queued is normal, not an error worth failing a slot over.
+	Rendition(ctx context.Context, assetID string, kind Rendition) (string, error)
 
 	// SimilarTo returns assets that look like the given references, using the library's own
 	// semantic embeddings: for each reference its nearest neighbours, keeping those closer than

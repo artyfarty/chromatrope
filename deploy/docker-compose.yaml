@@ -1,0 +1,62 @@
+# chromatrope brain, deployed as a sidecar beside Immich.
+#
+# Its own compose project rather than an edit to Immich's file: Immich's compose is upstream-managed
+# and should stay that way. This stack only joins its network and reads its volume.
+#
+#   docker compose up -d --build
+#
+# Two things it needs from the host, both read-only:
+#   - Immich's Postgres, reachable as immich_postgres on the immich_default network;
+#   - Immich's media volume, mounted at the same path Immich uses (/data), so the absolute paths
+#     recorded in the database need no rewriting at all.
+
+name: chromatrope
+
+services:
+  brain:
+    build:
+      context: ../brain
+    image: chromatrope-brain:local
+    container_name: chromatrope_brain
+    restart: unless-stopped
+
+    environment:
+      TZ: ${TZ:-UTC}
+
+    volumes:
+      # Immich's media, read-only. The container must never be able to write here — the brain reads
+      # renditions Immich generated and produces none of its own.
+      - ${IMMICH_UPLOAD_LOCATION:?set IMMICH_UPLOAD_LOCATION in .env}:/data:ro
+      # Configuration, read-only: credentials belong to the host, not to the image.
+      - ./config.yaml:/etc/chromatrope/config.yaml:ro
+      # The brain's own state: playback history and the settings the console edits.
+      - state:/var/lib/chromatrope
+
+    ports:
+      - "${BRAIN_PORT:-8477}:8477"
+
+    networks:
+      - immich
+      - default
+
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8477/api/settings"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+    # It reads a photo library and serves images; it has no business gaining privileges.
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  state:
+
+networks:
+  # Immich's own network, created by its compose project. External so this stack never tries to
+  # manage it.
+  immich:
+    name: ${IMMICH_NETWORK:-immich_default}
+    external: true
+  default:

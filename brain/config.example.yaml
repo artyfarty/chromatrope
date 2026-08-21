@@ -25,7 +25,18 @@ immich:
     user: chromatrope
     password: <password>
 
-  # Fallback transport, and the source of image bytes. The API key needs only:
+  # Where Immich's media volume is mounted for the brain. Running as a sidecar, set this and image
+  # bytes are read straight off disk: no credential, no network hop, and the frame keeps playing
+  # while immich_server restarts. The database records absolute paths inside Immich's own container
+  # (/data/thumbs/...), so mounting the same volume at the same path makes the mapping a no-op.
+  #
+  #   volumes:
+  #     - ${UPLOAD_LOCATION}:/data:ro
+  media_root: /data
+  media_path_prefix: /data
+
+  # Fallback transport, used when media_root is unset — a workstation during development, or a
+  # deployment that is not a sidecar. The API key needs only:
   #   asset.read, asset.view, album.read, face.read
   # (add asset.download only if originals rather than previews are ever served)
   api:

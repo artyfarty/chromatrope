@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"chromatrope/brain/internal/config"
@@ -398,6 +399,26 @@ func (s *Store) hydrate(ctx context.Context, ids []string, viewers []string) ([]
 		assets = append(assets, a)
 	}
 	return assets, rows.Err()
+}
+
+// Rendition returns where Immich put a generated rendition of an asset.
+//
+// Paths are stored as absolute paths inside Immich's own container (`/data/thumbs/...`), so the
+// caller maps them onto wherever it mounted the same volume. Following the pointer the database
+// gives us is not an extra coupling to Immich's internals — guessing the directory layout would be.
+func (s *Store) Rendition(ctx context.Context, assetID string, kind immich.Rendition) (string, error) {
+	var path string
+	err := s.pool.QueryRow(ctx, `
+		SELECT path FROM asset_file
+		WHERE "assetId" = $1::uuid AND type = $2
+		LIMIT 1`, assetID, string(kind)).Scan(&path)
+	switch {
+	case err == pgx.ErrNoRows:
+		return "", immich.ErrNoRendition
+	case err != nil:
+		return "", fmt.Errorf("look up %s rendition: %w", kind, err)
+	}
+	return path, nil
 }
 
 // SimilarTo finds assets that look like the given references.

@@ -23,13 +23,13 @@ type Server struct {
 	planner *playlist.Planner
 	src     immich.Source
 	hist    *store.Store
-	media   *media.Proxy
+	media   *media.Server
 	cfg     *config.Config
 }
 
 // New builds the server.
-func New(planner *playlist.Planner, src immich.Source, hist *store.Store, proxy *media.Proxy, cfg *config.Config) *Server {
-	return &Server{planner: planner, src: src, hist: hist, media: proxy, cfg: cfg}
+func New(planner *playlist.Planner, src immich.Source, hist *store.Store, server *media.Server, cfg *config.Config) *Server {
+	return &Server{planner: planner, src: src, hist: hist, media: server, cfg: cfg}
 }
 
 // Handler returns the routed handler.
@@ -94,7 +94,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"pool_assets":      len(assets),
 		"portraits":        portraits,
 		"library_taken_at": takenAt,
-		"media_configured": s.media.Configured(),
+		"media":            s.media.Describe(),
 		"history": map[string]any{
 			"plays":   stats.Records,
 			"assets":  stats.Assets,
@@ -210,11 +210,14 @@ func (s *Server) shown(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serveMedia(w http.ResponseWriter, r *http.Request) {
-	size := media.SizePreview
-	if r.URL.Query().Get("size") == string(media.SizeThumbnail) {
-		size = media.SizeThumbnail
+	kind := immich.RenditionPreview
+	switch r.URL.Query().Get("size") {
+	case string(immich.RenditionThumbnail):
+		kind = immich.RenditionThumbnail
+	case string(immich.RenditionFullsize):
+		kind = immich.RenditionFullsize
 	}
-	s.media.Serve(w, r, r.PathValue("id"), size)
+	s.media.Serve(w, r, r.PathValue("id"), kind)
 }
 
 // helpers

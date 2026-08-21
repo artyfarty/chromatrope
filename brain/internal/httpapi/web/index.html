@@ -270,16 +270,16 @@ function syncLabel(k) {
 
 async function loadStatus() {
 	const s = await api('/api/status');
-	state.mediaOK = s.media_configured;
+	state.mediaOK = s.media.disk || s.media.api;
 	const who = s.all_users ? 'everyone' : (s.viewers.join(', ') || 'nobody');
 	$('status').innerHTML = `
 		<span>showing <b>${escapeHTML(who)}</b></span>
 		<span><b>${s.pool_assets.toLocaleString()}</b> photos in <b>${s.albums}</b> albums</span>
 		<span><b>${s.portraits.toLocaleString()}</b> portraits</span>
 		<span>history: <b>${s.history.plays.toLocaleString()}</b> plays on <b>${s.history.devices}</b> devices</span>`;
-	if (!s.media_configured) {
-		notice('Immich API key is not configured, so previews fall back to placeholders. ' +
-		       'Set immich.api.base_url and api_key to see actual photos.');
+	if (!state.mediaOK) {
+		notice('No media transport: previews fall back to placeholders. Mount Immich\'s volume ' +
+		       'and set immich.media_root (sidecar), or configure immich.api.* to fetch over HTTP.');
 	}
 }
 
@@ -293,7 +293,7 @@ async function showPlan() {
 		const place = [slot.city, slot.country].filter(Boolean).join(', ');
 		const img = state.mediaOK
 			? `<img loading="lazy" src="${slot.media.thumbnail}" alt="">`
-			: `<div class="missing">no API key<br>${escapeHTML(slot.asset_id.slice(0, 8))}</div>`;
+			: `<div class="missing">no media<br>${escapeHTML(slot.asset_id.slice(0, 8))}</div>`;
 		// Face rectangles are drawn over the crop to make the coordinate-frame normalisation
 		// visible: if boxes ever drift to the top-left, the wrong frame is being divided by.
 		const faces = slot.faces ? slot.faces.map((f) =>
