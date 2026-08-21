@@ -117,6 +117,9 @@ func (p *Planner) UpdateSettings(ctx context.Context, sel config.Selection) erro
 
 	p.mu.Lock()
 	p.sel = sel
+	// Which albums are eligible is part of these settings, so the cached library no longer
+	// describes what was asked for.
+	p.snapshot = nil
 	p.mu.Unlock()
 	return nil
 }
@@ -141,12 +144,17 @@ func (p *Planner) Library(ctx context.Context) ([]immich.Album, []immich.Asset, 
 	if err != nil {
 		return nil, nil, time.Time{}, err
 	}
+	// Read the field directly: this method already holds the mutex, and Settings() takes it too.
+	src := p.sel.Sources
 	assets, err := p.src.Pool(ctx, immich.PoolSpec{
 		Viewers:         viewers,
 		IncludePartners: p.cfg.Immich.PartnersIncluded(),
-		Favorites:       true,
-		MinRating:       4,
-		Recent:          500,
+		NoAlbums:        !src.AlbumsUsed(),
+		AlbumIDs:        src.AlbumIDs,
+		Favorites:       src.Favorites,
+		MinRating:       src.MinRating,
+		Recent:          src.Recent,
+		IncludeVideos:   src.IncludeVideos,
 	})
 	if err != nil {
 		return nil, nil, time.Time{}, err

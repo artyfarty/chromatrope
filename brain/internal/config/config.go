@@ -52,6 +52,27 @@ type Diversity struct {
 // On reports the effective setting.
 func (d Diversity) On() bool { return d.Enabled == nil || *d.Enabled }
 
+// Sources decides which assets are eligible at all — the question the admin console's album picker
+// edits. It is part of the live settings rather than the config file because choosing albums is
+// something someone does while looking at the result.
+type Sources struct {
+	// UseAlbums includes album contents. Nil means true.
+	UseAlbums *bool `yaml:"use_albums" json:"use_albums"`
+	// AlbumIDs restricts which albums. Empty means every album the viewers can see.
+	AlbumIDs []string `yaml:"album_ids" json:"album_ids"`
+
+	Favorites bool `yaml:"favorites" json:"favorites"`
+	// MinRating includes assets at or above this star rating; 0 disables the pool.
+	MinRating int `yaml:"min_rating" json:"min_rating"`
+	// Recent includes the N most recently added assets; 0 disables the pool.
+	Recent int `yaml:"recent" json:"recent"`
+
+	IncludeVideos bool `yaml:"include_videos" json:"include_videos"`
+}
+
+// AlbumsUsed resolves the tri-state pointer.
+func (s Sources) AlbumsUsed() bool { return s.UseAlbums == nil || *s.UseAlbums }
+
 // Selection holds the knobs of the selection model. What each one does, and the tension between
 // them, is documented in docs/selection-model.md — this struct is only their home.
 type Selection struct {
@@ -64,6 +85,8 @@ type Selection struct {
 	EventDamping       float64            `yaml:"event_damping" json:"event_damping"`
 	AvoidRepeatWindow  int                `yaml:"avoid_repeat_window" json:"avoid_repeat_window"`
 	Pools              map[string]float64 `yaml:"pools" json:"pools"`
+
+	Sources Sources `yaml:"sources" json:"sources"`
 
 	// HistoryWindow is how long an asset stays "recently seen" and is passed over.
 	HistoryWindow Duration  `yaml:"history_window" json:"history_window"`
@@ -315,6 +338,12 @@ func (c *Config) applyDefaults() {
 	}
 	if s.AvoidRepeatWindow == 0 {
 		s.AvoidRepeatWindow = 50
+	}
+	if s.Sources.Recent == 0 && s.Sources.MinRating == 0 && !s.Sources.Favorites &&
+		len(s.Sources.AlbumIDs) == 0 && s.Sources.UseAlbums == nil {
+		// A fresh install with nothing chosen yet: every album, plus a modest tail of recent
+		// uploads so a new photo appears without anyone curating anything.
+		s.Sources.Recent = 500
 	}
 	if s.HistoryWindow == 0 {
 		s.HistoryWindow = Duration(72 * time.Hour)

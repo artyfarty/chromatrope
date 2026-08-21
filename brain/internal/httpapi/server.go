@@ -39,6 +39,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/status", s.status)
 	mux.HandleFunc("GET /api/users", s.users)
 	mux.HandleFunc("GET /api/buckets", s.buckets)
+	mux.HandleFunc("GET /api/albums", s.albums)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 	mux.HandleFunc("POST /api/refresh", s.refresh)
@@ -129,6 +130,47 @@ func (s *Server) buckets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ok(w, bucketsDTO(buckets, s.planner.Settings().EventSpreadDays))
+}
+
+// albums lists every album the viewers can see, marked with whether it is currently selected. This
+// is the picker's data, so it deliberately shows albums that are *not* in the pool — the point is
+// to choose.
+func (s *Server) albums(w http.ResponseWriter, r *http.Request) {
+	viewers, err := s.src.ResolveViewers(r.Context(), s.cfg.Immich.Viewers)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	ids := make([]string, 0, len(viewers))
+	for _, u := range viewers {
+		ids = append(ids, u.ID)
+	}
+
+	albums, err := s.src.Albums(r.Context(), ids)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	sel := s.planner.Settings()
+	selected := map[string]bool{}
+	for _, id := range sel.Sources.AlbumIDs {
+		selected[id] = true
+	}
+	all := len(sel.Sources.AlbumIDs) == 0
+
+	out := make([]map[string]any, 0, len(albums))
+	for _, al := range albums {
+		out = append(out, map[string]any{
+			"id":          al.ID,
+			"name":        al.Name,
+			"assets":      al.Assets,
+			"spread_days": al.SpreadDays,
+			"event":       sel.EventSpreadDays > 0 && al.SpreadDays <= sel.EventSpreadDays,
+			"selected":    all || selected[al.ID],
+		})
+	}
+	ok(w, out)
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {

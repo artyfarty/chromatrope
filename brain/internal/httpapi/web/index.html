@@ -115,6 +115,27 @@
 <main>
 	<aside>
 		<section>
+			<h2>Sources</h2>
+			<label class="check">
+				<input type="checkbox" id="use_albums">
+				<span>Albums</span>
+			</label>
+			<div class="hint" id="albums-summary" style="margin:-8px 0 12px">—</div>
+			<label class="check">
+				<input type="checkbox" id="favorites">
+				<span>Favourites</span>
+			</label>
+			<label>
+				<div class="label-row"><span>Minimum rating</span><span id="min_rating-v"></span></div>
+				<input type="range" id="min_rating" min="0" max="5" step="1">
+			</label>
+			<label>
+				<div class="label-row"><span>Recent uploads</span><span id="recent-v"></span></div>
+				<input type="range" id="recent" min="0" max="2000" step="50">
+			</label>
+		</section>
+
+		<section>
 			<h2>Bursts</h2>
 			<label>
 				<div class="label-row"><span>Burst gap</span><span id="burst_gap-v"></span></div>
@@ -185,7 +206,8 @@
 	<div class="content">
 		<div class="tabs">
 			<button data-tab="plan" class="on">Preview</button>
-			<button data-tab="buckets">Sources</button>
+			<button data-tab="albums">Albums</button>
+			<button data-tab="buckets">Weights</button>
 		</div>
 		<div id="notices"></div>
 		<div id="panel"></div>
@@ -229,6 +251,10 @@ const KNOBS = [
 	{ id: 'event_spread_days', kind: 'int', unit: ' d' },
 	{ id: 'history_window',    kind: 'hours'   },
 	{ id: 'max_distance',      kind: 'float', path: ['diversity', 'max_distance'] },
+	{ id: 'min_rating',        kind: 'int', path: ['sources', 'min_rating'],
+	  label: (v) => (v === 0 ? 'off' : v + '★') },
+	{ id: 'recent',            kind: 'int', path: ['sources', 'recent'],
+	  label: (v) => (v === 0 ? 'off' : v) },
 ];
 
 async function api(path, opts) {
@@ -274,7 +300,10 @@ function knobValue(k) {
 	const raw = parseFloat(el.value);
 	if (k.kind === 'seconds') return { store: raw + 's', label: humanSeconds(raw) };
 	if (k.kind === 'hours') return { store: raw + 'h', label: raw === 0 ? 'off' : raw + 'h' };
-	if (k.kind === 'int') return { store: Math.round(raw), label: Math.round(raw) + (k.unit || '') };
+	if (k.kind === 'int') {
+		const n = Math.round(raw);
+		return { store: n, label: k.label ? k.label(n) : n + (k.unit || '') };
+	}
 	return { store: raw, label: raw.toFixed(2) };
 }
 
@@ -287,6 +316,13 @@ function readSettings() {
 	}
 	s.exempt_album_pattern = $('exempt_album_pattern').value;
 	s.diversity.enabled = $('diversity_enabled').checked;
+	s.sources.use_albums = $('use_albums').checked;
+	s.sources.favorites = $('favorites').checked;
+	// An empty list means "every album", which is also what the picker shows when nothing has been
+	// deselected — so only send ids once a choice has actually been made.
+	if (state.albumSelection) {
+		s.sources.album_ids = state.albumSelection.all ? [] : [...state.albumSelection.ids];
+	}
 	return s;
 }
 
@@ -302,6 +338,10 @@ function writeSettings(s) {
 	}
 	$('exempt_album_pattern').value = s.exempt_album_pattern || '';
 	$('diversity_enabled').checked = s.diversity.enabled !== false;
+	$('use_albums').checked = s.sources.use_albums !== false;
+	$('favorites').checked = !!s.sources.favorites;
+	const chosen = (s.sources.album_ids || []).length;
+	$('albums-summary').textContent = chosen ? `${chosen} albums chosen` : 'every album';
 }
 
 function syncLabel(k) {
@@ -374,6 +414,69 @@ async function showPlan() {
 		<div class="grid">${cards}</div>`;
 }
 
+// The album picker. Selection lives in state until saved, so a click does not cost a re-plan of a
+// twenty-thousand-photo library.
+async function showAlbums() {
+	const albums = await api('/api/albums');
+	if (!state.albumSelection) {
+		const chosen = (state.settings.sources.album_ids || []);
+		state.albumSelection = {
+			all: chosen.length === 0,
+			ids: new Set(chosen.length ? chosen : albums.map((a) => a.id)),
+		};
+	}
+	const sel = state.albumSelection;
+
+	const rows = albums.map((a) => `
+		<tr>
+			<td style="width:28px"><input type="checkbox" data-album="${a.id}" ${sel.ids.has(a.id) ? 'checked' : ''}></td>
+			<td class="name" title="${escapeHTML(a.name)}">${escapeHTML(a.name)}</td>
+			<td><span class="tag${a.event ? ' event' : ''}">${a.event ? 'event' : 'collection'}</span></td>
+			<td>${a.assets.toLocaleString()}</td>
+			<td>${a.spread_days.toLocaleString()} d</td>
+		</tr>`).join('');
+
+	$('panel').innerHTML = `
+		<div class="diag">
+			<span id="album-count"><b>${sel.all ? albums.length : sel.ids.size}</b> of ${albums.length} albums</span>
+			<span><button class="ghost" id="album-all">Select all</button>
+			      <button class="ghost" id="album-none">Select none</button></span>
+			<span><input type="text" id="album-filter" placeholder="filter by name" style="width:200px"></span>
+			<span>changes apply on Save</span>
+		</div>
+		<table><thead><tr>
+			<th></th><th>Album</th><th>Shape</th><th>Photos</th><th>Spread</th>
+		</tr></thead><tbody id="album-rows">${rows}</tbody></table>`;
+
+	const refreshCount = () => {
+		sel.all = sel.ids.size === albums.length;
+		$('album-count').innerHTML = `<b>${sel.ids.size}</b> of ${albums.length} albums`;
+	};
+	$('album-rows').addEventListener('change', (e) => {
+		const id = e.target.dataset.album;
+		if (!id) return;
+		e.target.checked ? sel.ids.add(id) : sel.ids.delete(id);
+		refreshCount();
+	});
+	$('album-all').addEventListener('click', () => {
+		albums.forEach((a) => sel.ids.add(a.id));
+		document.querySelectorAll('[data-album]').forEach((c) => { c.checked = true; });
+		refreshCount();
+	});
+	$('album-none').addEventListener('click', () => {
+		sel.ids.clear();
+		document.querySelectorAll('[data-album]').forEach((c) => { c.checked = false; });
+		refreshCount();
+	});
+	$('album-filter').addEventListener('input', (e) => {
+		const q = e.target.value.toLowerCase();
+		document.querySelectorAll('#album-rows tr').forEach((tr) => {
+			const name = tr.querySelector('.name').textContent.toLowerCase();
+			tr.style.display = name.includes(q) ? '' : 'none';
+		});
+	});
+}
+
 async function showBuckets() {
 	const buckets = (await api('/api/buckets')).sort((a, b) => b.share - a.share);
 	const max = buckets.length ? buckets[0].share : 1;
@@ -402,7 +505,7 @@ async function render() {
 	if (state.busy) return;
 	state.busy = true;
 	try {
-		await (state.tab === 'plan' ? showPlan() : showBuckets());
+		await ({ plan: showPlan, albums: showAlbums, buckets: showBuckets })[state.tab]();
 		if (state.mediaOK) notice('');
 	} catch (err) {
 		notice(err.message, true);
@@ -419,6 +522,8 @@ async function save() {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(readSettings()),
 		}));
+		state.albumSelection = null; // re-derive from what the server actually stored
+		await loadStatus();
 		await render();
 	} catch (err) {
 		notice(err.message, true);
