@@ -1,0 +1,134 @@
+// Package immich holds the brain's own view of a photo library: domain types plus the interface
+// that both transports (database, HTTP API) implement.
+//
+// Nothing in this package knows about SQL or HTTP. That separation is what keeps the fallback
+// transport honest — see docs/immich-integration.md.
+package immich
+
+import "time"
+
+// MediaType distinguishes stills from video.
+type MediaType string
+
+const (
+	TypeImage MediaType = "IMAGE"
+	TypeVideo MediaType = "VIDEO"
+)
+
+// Pool names the reason an asset is in the playback set. An asset can belong to several.
+type Pool string
+
+const (
+	PoolAlbum    Pool = "album"
+	PoolFavorite Pool = "favorite"
+	PoolRated    Pool = "rated"
+	PoolRecent   Pool = "recent"
+	PoolRandom   Pool = "random"
+)
+
+// Asset is one photo (or video) as the selection model sees it.
+type Asset struct {
+	ID   string
+	Type MediaType
+
+	// TakenAt is the local capture time — the axis burst clustering works on.
+	TakenAt time.Time
+	// AddedAt is when Immich learned about the asset, which is what "recent" means.
+	AddedAt time.Time
+
+	// Width and Height are post-orientation display dimensions: Immich stores the shape the image
+	// should appear as, which is what makes the orientation defect detectable rather than a guess
+	// (see docs/portrait-rendering.md).
+	Width, Height int
+
+	Favorite bool
+	Rating   int
+
+	// Orientation is the raw EXIF value as Immich recorded it. It is deliberately a string: real
+	// libraries contain empty values and an invalid "0" alongside the valid 1..8.
+	Orientation string
+
+	City, Country string
+
+	// ThumbHash decodes to a blurred preview in a few dozen bytes — enough for an instant
+	// placeholder on the client with no round-trip.
+	ThumbHash []byte
+
+	// AlbumIDs is the attribution the sampler and the on-screen source label both need.
+	AlbumIDs []string
+	// Pools records why this asset is in the playback set.
+	Pools []Pool
+}
+
+// IsPortrait reports whether the asset should be displayed taller than wide.
+func (a Asset) IsPortrait() bool { return a.Height > a.Width }
+
+// AspectRatio is width over height of the intended display shape.
+func (a Asset) AspectRatio() float64 {
+	if a.Height == 0 {
+		return 0
+	}
+	return float64(a.Width) / float64(a.Height)
+}
+
+// InPool reports whether the asset arrived via the given pool.
+func (a Asset) InPool(p Pool) bool {
+	for _, got := range a.Pools {
+		if got == p {
+			return true
+		}
+	}
+	return false
+}
+
+// Album is a container plus the two numbers the spread-weighted sampler runs on.
+type Album struct {
+	ID   string
+	Name string
+
+	// Assets is how many playable stills the album holds.
+	Assets int
+	// SpreadDays is the distance between its earliest and latest capture date. It separates events
+	// (days) from collections (years) — the distinction the sampler weights on.
+	SpreadDays int
+}
+
+// Face is one detected face.
+//
+// The bounding box is NOT in the asset's coordinate system: it is in the frame of whatever image
+// the detector ran on, which is usually a downscaled preview but sometimes the full-resolution
+// original. Always normalise against FrameW/FrameH. Roughly a third of a real library's faces
+// happen to share the asset's dimensions, which is precisely why a wrong implementation looks
+// correct in casual testing (see docs/portrait-rendering.md).
+type Face struct {
+	AssetID        string
+	X1, Y1, X2, Y2 int
+	FrameW, FrameH int
+}
+
+// Rect returns the face box as fractions of the image, in the range 0..1, ready to be projected
+// onto whatever the client actually displays.
+func (f Face) Rect() (x, y, w, h float64) {
+	if f.FrameW == 0 || f.FrameH == 0 {
+		return 0, 0, 0, 0
+	}
+	fw, fh := float64(f.FrameW), float64(f.FrameH)
+	x = float64(f.X1) / fw
+	y = float64(f.Y1) / fh
+	w = float64(f.X2-f.X1) / fw
+	h = float64(f.Y2-f.Y1) / fh
+	return x, y, w, h
+}
+
+// Area is the fraction of the frame the face covers, used to pick the dominant subject when an
+// image contains several faces.
+func (f Face) Area() float64 {
+	_, _, w, h := f.Rect()
+	return w * h
+}
+
+// Center returns the face's midpoint as fractions of the image.
+func (f Face) Center() (x, y float64) {
+	rx, ry, rw, rh := f.Rect()
+	return rx + rw/2, ry + rh/2
+}

@@ -1,0 +1,33 @@
+# chromatrope brain — example configuration.
+#
+# Copy to config.local.yaml (gitignored) and fill in. Never commit real hosts or credentials.
+
+immich:
+  # Primary transport: Immich's Postgres, read-only.
+  #
+  # Create a dedicated role rather than reusing Immich's own database user:
+  #
+  #   CREATE ROLE chromatrope LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD '...';
+  #   GRANT CONNECT ON DATABASE <immich-db> TO chromatrope;
+  #   GRANT USAGE ON SCHEMA public TO chromatrope;
+  #   GRANT SELECT ON ALL TABLES IN SCHEMA public TO chromatrope;
+  #   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO chromatrope;
+  #   ALTER ROLE chromatrope SET default_transaction_read_only = on;
+  #
+  # On PostgreSQL 14 and older, also close the schema's default write hole, which otherwise lets
+  # any role create objects (verify afterwards with has_schema_privilege(...,'CREATE') = false):
+  #
+  #   REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+  db:
+    host: <immich-db-host>
+    port: 5432
+    database: immich
+    user: chromatrope
+    password: <password>
+
+  # Fallback transport, and the source of image bytes. The API key needs only:
+  #   asset.read, asset.view, album.read, face.read
+  # (add asset.download only if originals rather than previews are ever served)
+  api:
+    base_url: http://<immich-host>:2283
+    api_key: <api-key>
