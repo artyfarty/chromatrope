@@ -42,6 +42,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/albums", s.albums)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
+	mux.HandleFunc("GET /api/frame", s.getFrame)
+	mux.HandleFunc("PUT /api/frame", s.putFrame)
 	mux.HandleFunc("POST /api/refresh", s.refresh)
 
 	// /api/plan previews without recording; /api/next is what a frame consumes. Keeping them
@@ -190,6 +192,25 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	ok(w, s.planner.Settings())
 }
 
+// The frame settings are how a slot is shown rather than which photo it holds. They are a separate
+// blob on purpose: the same seam that runs between the brain and the screen.
+func (s *Server) getFrame(w http.ResponseWriter, r *http.Request) {
+	ok(w, s.planner.Frame())
+}
+
+func (s *Server) putFrame(w http.ResponseWriter, r *http.Request) {
+	frame := s.planner.Frame()
+	if err := json.NewDecoder(r.Body).Decode(&frame); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.planner.UpdateFrame(r.Context(), frame); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	ok(w, s.planner.Frame())
+}
+
 // refresh drops the library snapshot, for when photos were added and the operator is impatient.
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 	s.planner.Invalidate()
@@ -224,7 +245,7 @@ func (s *Server) plan(record bool) http.HandlerFunc {
 			fail(w, http.StatusInternalServerError, err)
 			return
 		}
-		ok(w, planDTO(slots, diag))
+		ok(w, planDTO(slots, diag, s.planner.Frame()))
 	}
 }
 

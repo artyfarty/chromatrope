@@ -50,23 +50,28 @@ CREATE TABLE IF NOT EXISTS setting (
 // hosts, paths — while these are the knobs someone turns while watching a screen. Writing tuning
 // changes back into YAML would mean rewriting a hand-maintained file, comments and all, every time
 // a slider moves.
-const settingsKey = "selection"
+// Settings are keyed so that what to show and how to show it stay separate blobs — the same seam
+// that runs between the brain and the screen.
+const (
+	KeySelection = "selection"
+	KeyFrame     = "frame"
+)
 
-// SaveSettings stores the tunable settings as JSON.
-func (s *Store) SaveSettings(ctx context.Context, raw []byte) error {
+// SaveSettings stores a settings blob as JSON.
+func (s *Store) SaveSettings(ctx context.Context, key string, raw []byte) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO setting (key, value) VALUES (?, ?)
-		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, settingsKey, string(raw))
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(raw))
 	if err != nil {
 		return fmt.Errorf("save settings: %w", err)
 	}
 	return nil
 }
 
-// LoadSettings returns the stored settings, or nil when the admin UI has never saved any.
-func (s *Store) LoadSettings(ctx context.Context) ([]byte, error) {
+// LoadSettings returns a stored blob, or nil when it has never been saved.
+func (s *Store) LoadSettings(ctx context.Context, key string) ([]byte, error) {
 	var value string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM setting WHERE key = ?`, settingsKey).Scan(&value)
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM setting WHERE key = ?`, key).Scan(&value)
 	switch {
 	case err == sql.ErrNoRows:
 		return nil, nil

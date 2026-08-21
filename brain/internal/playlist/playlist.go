@@ -73,6 +73,7 @@ type Planner struct {
 	droppedScreenshots int
 	droppedDuplicates  int
 	sel                config.Selection // live tuning, editable from the admin UI
+	frame              config.Frame     // live tuning of how to show it
 }
 
 // snapshot is the library as last read. Assembling it costs a fraction of a second next to the
@@ -87,9 +88,9 @@ type snapshot struct {
 // file is what an operator sets up once, the stored settings are what somebody tuned while
 // watching a screen.
 func New(ctx context.Context, src immich.Source, hist *store.Store, cfg *config.Config) (*Planner, error) {
-	p := &Planner{src: src, hist: hist, cfg: cfg, sel: cfg.Selection}
+	p := &Planner{src: src, hist: hist, cfg: cfg, sel: cfg.Selection, frame: config.FrameDefaults()}
 
-	saved, err := hist.LoadSettings(ctx)
+	saved, err := hist.LoadSettings(ctx, store.KeySelection)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +106,42 @@ func New(ctx context.Context, src immich.Source, hist *store.Store, cfg *config.
 			p.sel = sel
 		}
 	}
+	if savedFrame, err := hist.LoadSettings(ctx, store.KeyFrame); err != nil {
+		return nil, err
+	} else if savedFrame != nil {
+		frame := config.FrameDefaults()
+		if err := json.Unmarshal(savedFrame, &frame); err != nil {
+			slog.Warn("ignoring unreadable saved frame settings, using defaults", "error", err)
+		} else {
+			frame.Normalise()
+			p.frame = frame
+		}
+	}
 	return p, nil
+}
+
+// Frame returns the live presentation settings.
+func (p *Planner) Frame() config.Frame {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.frame
+}
+
+// UpdateFrame validates, applies and persists presentation settings. Unlike selection settings,
+// these change nothing about which photos are eligible, so the library snapshot survives.
+func (p *Planner) UpdateFrame(ctx context.Context, frame config.Frame) error {
+	frame.Normalise()
+	raw, err := json.Marshal(frame)
+	if err != nil {
+		return fmt.Errorf("encode frame settings: %w", err)
+	}
+	if err := p.hist.SaveSettings(ctx, store.KeyFrame, raw); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.frame = frame
+	p.mu.Unlock()
+	return nil
 }
 
 // Settings returns the live tuning parameters.
@@ -125,7 +161,7 @@ func (p *Planner) UpdateSettings(ctx context.Context, sel config.Selection) erro
 	if err != nil {
 		return fmt.Errorf("encode settings: %w", err)
 	}
-	if err := p.hist.SaveSettings(ctx, raw); err != nil {
+	if err := p.hist.SaveSettings(ctx, store.KeySelection, raw); err != nil {
 		return err
 	}
 

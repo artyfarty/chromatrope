@@ -3,6 +3,7 @@ package httpapi
 import (
 	"time"
 
+	"chromatrope/brain/internal/config"
 	"chromatrope/brain/internal/playlist"
 	"chromatrope/brain/internal/selection"
 )
@@ -13,9 +14,10 @@ import (
 const planVersion = 1
 
 type planResponse struct {
-	Version int         `json:"version"`
-	Slots   []slot      `json:"slots"`
-	Diag    diagnostics `json:"diagnostics"`
+	Version int          `json:"version"`
+	Frame   config.Frame `json:"frame"`
+	Slots   []slot       `json:"slots"`
+	Diag    diagnostics  `json:"diagnostics"`
 }
 
 type slot struct {
@@ -93,9 +95,10 @@ type diagnostics struct {
 	Timings map[string]int64 `json:"timings_ms"`
 }
 
-func planDTO(slots []playlist.Slot, diag playlist.Diagnostics) planResponse {
+func planDTO(slots []playlist.Slot, diag playlist.Diagnostics, frame config.Frame) planResponse {
 	out := planResponse{
 		Version: planVersion,
+		Frame:   frame,
 		Slots:   make([]slot, 0, len(slots)),
 		Diag: diagnostics{
 			PoolAssets:      diag.PoolAssets,

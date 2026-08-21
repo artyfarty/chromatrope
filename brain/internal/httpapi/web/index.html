@@ -103,6 +103,30 @@
 	.tag { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-dim); }
 	.tag.event { color: var(--event); border-color: var(--event); }
 
+	/* Frame preview: what a television would show. Deliberately built from the same plan a TV
+	   client will consume, so tuning the look here means tuning it there. */
+	.frame { position: fixed; inset: 0; background: #000; z-index: 100; display: none; }
+	.frame.on { display: block; }
+	.frame .layer { position: absolute; inset: 0; opacity: 0; transition: opacity var(--fade, 1.5s) ease-in-out; }
+	.frame .layer.show { opacity: 1; }
+	.frame .backdrop { position: absolute; inset: 0; background-size: cover; background-position: center;
+	                   filter: blur(48px) brightness(.45); transform: scale(1.15); }
+	.frame .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+	                will-change: transform; }
+	.frame .caption { position: absolute; left: 3.5vw; bottom: 3.5vh; text-shadow: 0 2px 12px rgba(0,0,0,.9); }
+	.frame .caption .src { font-size: 2.1vh; font-weight: 600; letter-spacing: .01em; }
+	.frame .caption .sub { font-size: 1.6vh; opacity: .78; margin-top: .3vh; }
+	.frame .widget { position: absolute; text-shadow: 0 2px 12px rgba(0,0,0,.9); font-variant-numeric: tabular-nums; }
+	.frame .widget.top-left { top: 3.5vh; left: 3.5vw; }
+	.frame .widget.top-right { top: 3.5vh; right: 3.5vw; text-align: right; }
+	.frame .widget.bottom-right { bottom: 3.5vh; right: 3.5vw; text-align: right; }
+	.frame .widget .value { font-size: 4.2vh; font-weight: 300; line-height: 1; }
+	.frame .widget .label { font-size: 1.5vh; opacity: .7; }
+	.frame .hud { position: absolute; top: 3.5vh; left: 50%; transform: translateX(-50%);
+	              font-size: 1.5vh; opacity: 0; transition: opacity .3s; background: rgba(0,0,0,.6);
+	              padding: .6vh 1.4vw; border-radius: 999px; }
+	.frame:hover .hud, .frame.paused .hud { opacity: .85; }
+
 	.notice { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent);
 	          border-radius: 4px; background: var(--panel); margin-bottom: 16px; font-size: 13px; }
 	.err { border-left-color: #c66; }
@@ -208,6 +232,7 @@
 		</section>
 
 		<div class="actions">
+			<button id="frame-start">▶ Frame preview</button>
 			<button id="save">Save settings</button>
 			<button class="ghost" id="refresh">Reload library</button>
 		</div>
@@ -223,6 +248,13 @@
 		<div id="panel"></div>
 	</div>
 </main>
+
+<div class="frame" id="frame">
+	<div class="layer" id="layer-a"></div>
+	<div class="layer" id="layer-b"></div>
+	<div id="frame-chrome"></div>
+	<div class="hud" id="frame-hud"></div>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -591,6 +623,143 @@ for (const tab of document.querySelectorAll('.tabs button')) {
 		render();
 	});
 }
+
+// ---- frame preview -------------------------------------------------------
+//
+// Renders the same render plan a television will consume: the photo fitted whole with a blurred
+// enlargement of itself behind it, a slow drift, the caption and the widgets. Tuning the look in a
+// browser costs a reload; tuning it on a TV costs a build and a deploy, which is why this exists
+// before the TV client does.
+
+const frame = {
+	on: false, paused: false, slots: [], i: -1, timer: null, layer: 0, settings: null,
+};
+
+async function frameStart() {
+	const plan = await api('/api/plan?n=40');
+	frame.slots = plan.slots;
+	frame.settings = plan.frame;
+	frame.i = -1;
+	frame.on = true;
+	frame.paused = false;
+
+	$('frame').classList.add('on');
+	$('frame').style.setProperty('--fade', parseDuration(plan.frame.transition_time) + 's');
+	document.body.style.overflow = 'hidden';
+	if ($('frame').requestFullscreen) $('frame').requestFullscreen().catch(() => {});
+	frameNext(1);
+}
+
+function frameStop() {
+	frame.on = false;
+	clearTimeout(frame.timer);
+	$('frame').classList.remove('on');
+	document.body.style.overflow = '';
+	if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+
+function frameNext(step) {
+	clearTimeout(frame.timer);
+	frame.i = (frame.i + step + frame.slots.length) % frame.slots.length;
+	frameRender(frame.slots[frame.i]);
+
+	if (!frame.paused) {
+		frame.timer = setTimeout(() => frameNext(1), parseDuration(frame.settings.dwell) * 1000);
+	}
+	// Keep the next photo warm so a fade never waits on the network.
+	const upcoming = frame.slots[(frame.i + 1) % frame.slots.length];
+	if (upcoming) new Image().src = upcoming.media.preview;
+}
+
+function frameRender(slot) {
+	const f = frame.settings;
+	const el = frame.layer ? $('layer-b') : $('layer-a');
+	const other = frame.layer ? $('layer-a') : $('layer-b');
+	frame.layer ^= 1;
+
+	const url = slot.media.preview;
+	el.innerHTML = `
+		${f.backdrop === 'blur' ? `<div class="backdrop" style="background-image:url('${url}')"></div>` : ''}
+		<img class="photo" src="${url}" alt="">`;
+
+	// Ken Burns: start slightly zoomed and drift. Portraits drift vertically — a tall image on a
+	// wide screen has nowhere else to go, and that is the whole reason the pan exists.
+	const img = el.querySelector('.photo');
+	if (f.motion === 'kenburns') {
+		const amount = f.motion_amount || 0.08;
+		const dir = slot.portrait ? [0, 1] : [Math.random() < 0.5 ? -1 : 1, 0];
+		const travel = amount * 100 * 0.5;
+		img.style.transition = 'none';
+		img.style.transform = `scale(${1 + amount}) translate(${-dir[0] * travel}%, ${-dir[1] * travel}%)`;
+		requestAnimationFrame(() => {
+			img.style.transition = `transform ${parseDuration(f.dwell) + parseDuration(f.transition_time)}s linear`;
+			img.style.transform = `scale(${1 + amount}) translate(${dir[0] * travel}%, ${dir[1] * travel}%)`;
+		});
+	}
+
+	el.classList.add('show');
+	other.classList.remove('show');
+	frameChrome(slot);
+}
+
+function frameChrome(slot) {
+	const f = frame.settings;
+	const place = [slot.city, slot.country].filter(Boolean).join(', ');
+	const sub = [f.show_date ? formatDate(slot.taken_at) : '', f.show_place ? place : '']
+		.filter(Boolean).join(' · ');
+
+	const widgets = (f.widgets || []).map((w) => {
+		let value = '', label = w.label || '';
+		if (w.type === 'clock') {
+			value = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+		} else if (w.type === 'date') {
+			value = new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+		} else if (w.type === 'entity') {
+			// Values are aggregated by the brain, so no screen ever holds a Home Assistant token.
+			const v = (slot.entities || {})[w.entity];
+			if (v === undefined) return '';
+			value = v.value + (v.unit || ''); label = label || v.name || w.entity;
+		} else if (w.type === 'panel') {
+			return `<div class="widget ${w.slot}"><img src="/widget/panel/${encodeURIComponent(w.panel)}"
+			        style="max-width:22vw;border-radius:6px;opacity:.9"></div>`;
+		} else {
+			return '';
+		}
+		return `<div class="widget ${w.slot}"><div class="value">${escapeHTML(value)}</div>
+		        ${label ? `<div class="label">${escapeHTML(label)}</div>` : ''}</div>`;
+	}).join('');
+
+	$('frame-chrome').innerHTML = `
+		${f.show_source || sub ? `<div class="caption">
+			${f.show_source ? `<div class="src">${escapeHTML(slot.source)}</div>` : ''}
+			${sub ? `<div class="sub">${escapeHTML(sub)}</div>` : ''}
+		</div>` : ''}
+		${widgets}`;
+	$('frame-hud').textContent =
+		`${frame.i + 1} / ${frame.slots.length} · ${frame.paused ? 'paused' : 'playing'} · ` +
+		'← → to move, space to pause, esc to leave';
+}
+
+function formatDate(iso) {
+	return new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
+$('frame-start').addEventListener('click', () => frameStart().catch((e) => notice(e.message, true)));
+document.addEventListener('keydown', (e) => {
+	if (!frame.on) {
+		if (e.key === 'f' && e.target.tagName !== 'INPUT') frameStart().catch(() => {});
+		return;
+	}
+	if (e.key === 'Escape') frameStop();
+	else if (e.key === 'ArrowRight') frameNext(1);
+	else if (e.key === 'ArrowLeft') frameNext(-1);
+	else if (e.key === ' ') {
+		e.preventDefault();
+		frame.paused = !frame.paused;
+		$('frame').classList.toggle('paused', frame.paused);
+		if (frame.paused) clearTimeout(frame.timer); else frameNext(1);
+	}
+});
 
 (async function start() {
 	try {
