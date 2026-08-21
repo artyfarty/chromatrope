@@ -73,7 +73,9 @@
 
 	.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 	.card .frame { overflow: hidden; }
-	.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+	.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+	        overflow: hidden; cursor: pointer; }
+	.card:hover { border-color: var(--accent); }
 	.card .frame { position: relative; aspect-ratio: 4 / 3; background: var(--panel-2); }
 	.card img { width: 100%; height: 100%; object-fit: cover; display: block; }
 	.card .missing {
@@ -381,7 +383,8 @@ async function showPlan() {
 	const d = plan.diagnostics;
 	const t = d.timings_ms;
 
-	const cards = plan.slots.map((slot) => {
+	state.plan = plan;
+	const cards = plan.slots.map((slot, i) => {
 		const shape = slot.portrait ? 'portrait' : (slot.width ? 'landscape' : 'unknown shape');
 		const place = [slot.city, slot.country].filter(Boolean).join(', ');
 		const img = state.mediaOK
@@ -401,7 +404,7 @@ async function showPlan() {
 			return `<div class="face" style="left:${r.x * 100}%;top:${r.y * 100}%;` +
 			       `width:${r.w * 100}%;height:${r.h * 100}%"></div>`;
 		}).join('');
-		return `<div class="card">
+		return `<div class="card" data-slot="${i}">
 			<div class="frame">${img}${faces}
 				${slot.burst > 1 ? `<div class="badge">1 of ${slot.burst}</div>` : ''}
 				${slot.pool !== 'album' ? `<div class="badge right">${escapeHTML(slot.pool)}</div>` : ''}
@@ -424,7 +427,35 @@ async function showPlan() {
 			<span>dropped <b>${d.dropped_duplicates}</b> duplicates, <b>${d.dropped_screenshots}</b> screenshots</span>
 			<span>${t.total} ms (library ${t.library}, similarity ${t.similarity}, draw ${t.draw})</span>
 		</div>
-		<div class="grid">${cards}</div>`;
+		<div class="grid">${cards}</div>
+		<div id="why"></div>`;
+
+	$('panel').addEventListener('click', (e) => {
+		const card = e.target.closest('[data-slot]');
+		if (card) explain(Number(card.dataset.slot));
+	});
+}
+
+// Why a slot happened. The share says how often that source comes up at all; the passed list is
+// what the sampler drew and put back on the way here — which is usually the actual answer to
+// "why this one again".
+function explain(index) {
+	const slot = state.plan.slots[index];
+	const w = slot.why || {};
+	const passed = (w.passed || []).map((p) =>
+		`<li>passed over <b>${escapeHTML(p.source)}</b> — ${escapeHTML(p.reason)}</li>`).join('');
+
+	$('why').innerHTML = `
+		<div class="notice">
+			<b>${escapeHTML(slot.source)}</b> — ${(w.source_share * 100).toFixed(2)}% of the draw
+			${w.burst > 1 ? `, standing in for ${w.burst} frames of that moment` : ''}
+			${w.forced ? ', <b>forced</b>: nothing acceptable was left after twelve tries' : ''}
+			${passed ? `<ul style="margin:6px 0 0 18px">${passed}</ul>`
+			         : '<div class="hint">drawn first time, nothing was turned down</div>'}
+			<div class="hint">${slot.width}×${slot.height} · ${slot.taken_at.slice(0, 10)}
+			${slot.faces ? ` · ${slot.faces.length} face(s)` : ''} · ${escapeHTML(slot.asset_id)}</div>
+		</div>`;
+	$('why').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 // The album picker. Selection lives in state until saved, so a click does not cost a re-plan of a

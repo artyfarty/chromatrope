@@ -26,6 +26,13 @@ type Slot struct {
 	Pool   immich.Pool // why it is in the library at all
 	Burst  int         // how many frames this moment collapsed
 	Faces  []immich.Face
+
+	// Share is how much of the draw this slot's source commands.
+	Share float64
+	// Passed is what the sampler turned down before settling here, and why.
+	Passed []selection.Rejection
+	// Forced marks a slot filled despite a veto, because the retry budget ran out.
+	Forced bool
 }
 
 // Diagnostics is what the admin UI shows to explain a plan. Every number here answers a question
@@ -298,8 +305,17 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	drawnNow := map[string]bool{}
 
 	sopts := sel.Options()
-	sopts.Reject = func(a immich.Asset) bool {
-		return recent[a.ID] || similar[a.ID] || drawnNow[a.ID]
+	sopts.Reject = func(a immich.Asset) string {
+		switch {
+		case drawnNow[a.ID]:
+			return "already in this plan"
+		case recent[a.ID]:
+			return "shown within the history window"
+		case similar[a.ID]:
+			return "looks like something shown recently"
+		default:
+			return ""
+		}
 	}
 
 	seed := opts.Seed
@@ -333,6 +349,9 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 			Source: pick.Bucket,
 			Pool:   pick.Kind,
 			Burst:  pick.ClusterSize,
+			Share:  pick.Share,
+			Passed: pick.Passed,
+			Forced: pick.Forced,
 		})
 	}
 

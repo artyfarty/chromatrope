@@ -53,12 +53,16 @@ type Options struct {
 	// persistent store.
 	AvoidRepeatWindow int
 
-	// Reject vetoes a candidate — used for playback history and visual-diversity scoring, both of
-	// which need context the sampler has no business knowing about.
+	// Reject vetoes a candidate, returning why — an empty string accepts. Used for playback history
+	// and visual-diversity scoring, both of which need context the sampler has no business knowing
+	// about.
+	//
+	// The reason is not decoration: a slideshow that shows an unexpected photo is impossible to
+	// argue with unless it can say what it turned down first.
 	//
 	// It is a preference, not a guarantee: retries are bounded, because on a small library every
 	// candidate can legitimately be objectionable and the slideshow still has to produce a slot.
-	Reject func(immich.Asset) bool
+	Reject func(immich.Asset) string
 }
 
 // A Bucket is something the sampler picks *from* before it picks a photo: usually an album, or one
@@ -98,6 +102,18 @@ type Pick struct {
 	Kind        immich.Pool
 	ClusterSize int
 	Weight      float64
+	// Share is this bucket's fraction of the draw — the number that explains how often it comes up.
+	Share float64
+	// Passed lists what was drawn and turned down before this one, in order.
+	Passed []Rejection
+	// Forced is set when the retry budget ran out and the slot was filled anyway.
+	Forced bool
+}
+
+// A Rejection is a candidate the sampler drew and put back.
+type Rejection struct {
+	Bucket string
+	Reason string
 }
 
 // Sampler draws slots from a set of buckets.
@@ -202,7 +218,10 @@ func (s *Sampler) Next() (Pick, bool) {
 	// turns it down. Bounded, because on a small library every candidate may legitimately be
 	// objectionable and the show must go on.
 	const attempts = 12
-	var pick Pick
+	var (
+		pick   Pick
+		passed []Rejection
+	)
 	for i := range attempts {
 		b, ci, ok := s.draw()
 		if !ok {
@@ -211,21 +230,35 @@ func (s *Sampler) Next() (Pick, bool) {
 		cluster := b.Clusters[ci]
 		key := b.Key + "#" + cluster.Start.String()
 
+		share := 0.0
+		if s.total > 0 {
+			share = b.Weight / s.total
+		}
 		pick = Pick{
 			Asset:       cluster.Representative(s.rng),
 			Bucket:      b.Name,
 			Kind:        b.Kind,
 			ClusterSize: cluster.Size(),
 			Weight:      b.Weight,
+			Share:       share,
+		}
+
+		reason := ""
+		switch {
+		case s.recentSet[key]:
+			reason = "this moment came up a moment ago"
+		case s.opts.Reject != nil:
+			reason = s.opts.Reject(pick.Asset)
 		}
 
 		last := i == attempts-1
-		vetoed := s.recentSet[key] ||
-			(s.opts.Reject != nil && s.opts.Reject(pick.Asset))
-		if last || !vetoed {
+		if reason == "" || last {
+			pick.Passed = passed
+			pick.Forced = reason != "" && last
 			s.remember(key)
 			return pick, true
 		}
+		passed = append(passed, Rejection{Bucket: b.Name, Reason: reason})
 	}
 	return pick, true
 }

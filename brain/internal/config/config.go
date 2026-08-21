@@ -339,13 +339,13 @@ func (c *Config) applyDefaults() {
 
 	s := &c.Selection
 	if s.BurstGap == 0 {
-		s.BurstGap = Duration(2 * time.Minute)
+		s.BurstGap = Duration(30 * time.Minute)
 	}
-	if s.BurstMaxSpan == 0 {
-		// Ten minutes of continuous shooting is a scene; an hour of it is an event, and events are
-		// what the slideshow is supposed to spread across slots rather than compress into one.
-		s.BurstMaxSpan = Duration(10 * time.Minute)
-	}
+	// BurstMaxSpan defaults to off. A span limit fights the gap rather than complementing it: set a
+	// generous gap because half an hour of silence is what separates two events, and a tighter span
+	// silently overrides that intent. The count limit is what actually bounds a burst, and it does
+	// so without contradicting the gap.
+
 	if s.BurstMaxPhotos == 0 {
 		// A camera burst is a handful of frames; more than this and the photos are different
 		// enough that collapsing them into one slot loses content rather than duplicates.

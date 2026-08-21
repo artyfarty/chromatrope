@@ -47,6 +47,22 @@ type slot struct {
 	Faces []face `json:"faces,omitempty"`
 
 	Media mediaURLs `json:"media"`
+
+	// Why explains the choice. A slideshow that shows an unexpected photo is impossible to argue
+	// with unless it can say how likely that source was and what it turned down first.
+	Why why `json:"why"`
+}
+
+type why struct {
+	SourceShare float64     `json:"source_share"`
+	Burst       int         `json:"burst"`
+	Passed      []rejection `json:"passed,omitempty"`
+	Forced      bool        `json:"forced,omitempty"`
+}
+
+type rejection struct {
+	Source string `json:"source"`
+	Reason string `json:"reason"`
 }
 
 type face struct {
@@ -120,6 +136,10 @@ func planDTO(slots []playlist.Slot, diag playlist.Diagnostics) planResponse {
 				Preview:   "/media/" + s.Asset.ID + "?size=preview",
 				Thumbnail: "/media/" + s.Asset.ID + "?size=thumbnail",
 			},
+		}
+		item.Why = why{SourceShare: s.Share, Burst: s.Burst, Forced: s.Forced}
+		for _, p := range s.Passed {
+			item.Why.Passed = append(item.Why.Passed, rejection{Source: p.Bucket, Reason: p.Reason})
 		}
 		for _, f := range s.Faces {
 			x, y, w, h := f.Rect()
