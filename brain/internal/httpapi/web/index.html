@@ -125,6 +125,14 @@
 				<input type="checkbox" id="favorites">
 				<span>Favourites</span>
 			</label>
+			<label class="check">
+				<input type="checkbox" id="exclude_duplicates">
+				<span>Drop duplicates</span>
+			</label>
+			<label class="check">
+				<input type="checkbox" id="exclude_screenshots">
+				<span>Drop screenshots</span>
+			</label>
 			<label>
 				<div class="label-row"><span>Minimum rating</span><span id="min_rating-v"></span></div>
 				<input type="range" id="min_rating" min="0" max="5" step="1">
@@ -318,6 +326,8 @@ function readSettings() {
 	s.diversity.enabled = $('diversity_enabled').checked;
 	s.sources.use_albums = $('use_albums').checked;
 	s.sources.favorites = $('favorites').checked;
+	s.sources.exclude_duplicates = $('exclude_duplicates').checked;
+	s.sources.exclude_screenshots = $('exclude_screenshots').checked;
 	// An empty list means "every album", which is also what the picker shows when nothing has been
 	// deselected — so only send ids once a choice has actually been made.
 	if (state.albumSelection) {
@@ -340,6 +350,8 @@ function writeSettings(s) {
 	$('diversity_enabled').checked = s.diversity.enabled !== false;
 	$('use_albums').checked = s.sources.use_albums !== false;
 	$('favorites').checked = !!s.sources.favorites;
+	$('exclude_duplicates').checked = s.sources.exclude_duplicates !== false;
+	$('exclude_screenshots').checked = s.sources.exclude_screenshots !== false;
 	const chosen = (s.sources.album_ids || []).length;
 	$('albums-summary').textContent = chosen ? `${chosen} albums chosen` : 'every album';
 }
@@ -409,6 +421,7 @@ async function showPlan() {
 			<span><b>${d.distinct_sources}</b> sources in ${plan.slots.length} slots</span>
 			<span><b>${d.moments.toLocaleString()}</b> moments from ${d.pool_assets.toLocaleString()} photos</span>
 			<span>vetoed <b>${d.excluded_recent}</b> recent, <b>${d.excluded_similar}</b> look-alikes</span>
+			<span>dropped <b>${d.dropped_duplicates}</b> duplicates, <b>${d.dropped_screenshots}</b> screenshots</span>
 			<span>${t.total} ms (library ${t.library}, similarity ${t.similarity}, draw ${t.draw})</span>
 		</div>
 		<div class="grid">${cards}</div>`;

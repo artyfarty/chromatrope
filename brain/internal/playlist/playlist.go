@@ -36,9 +36,13 @@ type Diagnostics struct {
 	Moments         int
 	ExcludedRecent  int
 	ExcludedSimilar int
-	DistinctSources int
-	LibraryAge      time.Duration
-	Seed            uint64
+	// DroppedDuplicates and DroppedScreenshots are removed from the library outright, unlike the
+	// vetoes above, which only push a candidate aside for now.
+	DroppedDuplicates  int
+	DroppedScreenshots int
+	DistinctSources    int
+	LibraryAge         time.Duration
+	Seed               uint64
 
 	// Stage timings, because "the plan felt slow" is not a diagnosis. These are what caught a
 	// vector query that had quietly stopped using its index.
@@ -58,7 +62,10 @@ type Planner struct {
 
 	mu       sync.Mutex
 	snapshot *snapshot
-	sel      config.Selection // live tuning, editable from the admin UI
+
+	droppedScreenshots int
+	droppedDuplicates  int
+	sel                config.Selection // live tuning, editable from the admin UI
 }
 
 // snapshot is the library as last read. Assembling it costs a fraction of a second next to the
@@ -160,6 +167,29 @@ func (p *Planner) Library(ctx context.Context) ([]immich.Album, []immich.Asset, 
 		return nil, nil, time.Time{}, err
 	}
 
+	// Filtering here rather than in SQL keeps the rules in one readable, testable place — and the
+	// counts are what the console shows, because a filter nobody can see is a filter nobody trusts.
+	before := len(assets)
+	if src.ScreenshotsExcluded() {
+		kept := assets[:0:0]
+		for _, a := range assets {
+			if !selection.LooksLikeScreenshot(a) {
+				kept = append(kept, a)
+			}
+		}
+		p.droppedScreenshots = before - len(kept)
+		assets = kept
+	} else {
+		p.droppedScreenshots = 0
+	}
+	if src.DuplicatesExcluded() {
+		n := len(assets)
+		assets = selection.Dedupe(assets)
+		p.droppedDuplicates = n - len(assets)
+	} else {
+		p.droppedDuplicates = 0
+	}
+
 	p.snapshot = &snapshot{albums: albums, assets: assets, takenAt: time.Now()}
 	return albums, assets, p.snapshot.takenAt, nil
 }
@@ -252,13 +282,15 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	similarTime := time.Since(stage)
 
 	diag := Diagnostics{
-		PoolAssets:      len(assets),
-		ExcludedRecent:  countIn(assets, recent),
-		ExcludedSimilar: countIn(assets, similar),
-		LibraryAge:      time.Since(takenAt),
-		LibraryTime:     libraryTime,
-		HistoryTime:     historyTime,
-		SimilarTime:     similarTime,
+		PoolAssets:         len(assets),
+		ExcludedRecent:     countIn(assets, recent),
+		ExcludedSimilar:    countIn(assets, similar),
+		LibraryAge:         time.Since(takenAt),
+		DroppedDuplicates:  p.droppedDuplicates,
+		DroppedScreenshots: p.droppedScreenshots,
+		LibraryTime:        libraryTime,
+		HistoryTime:        historyTime,
+		SimilarTime:        similarTime,
 	}
 
 	// Assets drawn during this batch join the veto set as we go, so a plan does not repeat itself

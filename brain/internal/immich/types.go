@@ -44,6 +44,14 @@ type Asset struct {
 	Favorite bool
 	Rating   int
 
+	// DuplicateID groups assets Immich's own duplicate detection considers the same picture.
+	DuplicateID string
+	// FileSize picks between copies: the largest is the least re-compressed.
+	FileSize int64
+	// HasCameraMetadata distinguishes photographs from pictures of screens — weakly on its own,
+	// usefully in combination (see selection.LooksLikeScreenshot).
+	HasCameraMetadata bool
+
 	// Orientation is the raw EXIF value as Immich recorded it. It is deliberately a string: real
 	// libraries contain empty values and an invalid "0" alongside the valid 1..8.
 	Orientation string

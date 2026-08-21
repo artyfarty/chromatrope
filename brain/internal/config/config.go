@@ -68,6 +68,19 @@ type Sources struct {
 	Recent int `yaml:"recent" json:"recent"`
 
 	IncludeVideos bool `yaml:"include_videos" json:"include_videos"`
+
+	// ExcludeDuplicates collapses Immich's duplicate groups to one copy each. Nil means true.
+	ExcludeDuplicates *bool `yaml:"exclude_duplicates" json:"exclude_duplicates"`
+	// ExcludeScreenshots drops pictures of screens. Nil means true.
+	ExcludeScreenshots *bool `yaml:"exclude_screenshots" json:"exclude_screenshots"`
+}
+
+// DuplicatesExcluded resolves the tri-state pointer.
+func (s Sources) DuplicatesExcluded() bool { return s.ExcludeDuplicates == nil || *s.ExcludeDuplicates }
+
+// ScreenshotsExcluded resolves the tri-state pointer.
+func (s Sources) ScreenshotsExcluded() bool {
+	return s.ExcludeScreenshots == nil || *s.ExcludeScreenshots
 }
 
 // AlbumsUsed resolves the tri-state pointer.

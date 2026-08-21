@@ -68,6 +68,8 @@ type diagnostics struct {
 	Moments         int    `json:"moments"`
 	ExcludedRecent  int    `json:"excluded_recent"`
 	ExcludedSimilar int    `json:"excluded_similar"`
+	DropDuplicates  int    `json:"dropped_duplicates"`
+	DropScreenshots int    `json:"dropped_screenshots"`
 	DistinctSources int    `json:"distinct_sources"`
 	Seed            uint64 `json:"seed"`
 	LibraryAgeMs    int64  `json:"library_age_ms"`
@@ -85,6 +87,8 @@ func planDTO(slots []playlist.Slot, diag playlist.Diagnostics) planResponse {
 			Moments:         diag.Moments,
 			ExcludedRecent:  diag.ExcludedRecent,
 			ExcludedSimilar: diag.ExcludedSimilar,
+			DropDuplicates:  diag.DroppedDuplicates,
+			DropScreenshots: diag.DroppedScreenshots,
 			DistinctSources: diag.DistinctSources,
 			Seed:            diag.Seed,
 			LibraryAgeMs:    diag.LibraryAge.Milliseconds(),

@@ -357,6 +357,9 @@ func (s *Store) hydrate(ctx context.Context, ids, viewers, albumIDs []string) ([
 		       COALESCE(a.height, 0),
 		       a."isFavorite",
 		       a.thumbhash,
+		       COALESCE(a."duplicateId"::text, ''),
+		       COALESCE(e."fileSizeInByte", 0),
+		       (e.make IS NOT NULL OR e.model IS NOT NULL),
 		       COALESCE(e.orientation, ''),
 		       COALESCE(e.rating, 0),
 		       COALESCE(e.city, ''),
@@ -393,6 +396,7 @@ func (s *Store) hydrate(ctx context.Context, ids, viewers, albumIDs []string) ([
 		if err := rows.Scan(
 			&a.ID, &kind, &taken, &added,
 			&a.Width, &a.Height, &a.Favorite, &a.ThumbHash,
+			&a.DuplicateID, &a.FileSize, &a.HasCameraMetadata,
 			&a.Orientation, &a.Rating, &a.City, &a.Country,
 			&albumID,
 		); err != nil {
