@@ -43,3 +43,8 @@ dist/
 
 # Spike outputs (may contain library specifics)
 /spikes/**/out/
+
+# Brain state database
+*.db
+*.db-shm
+*.db-wal

@@ -1,0 +1,271 @@
+// Package playlist turns a library into slots.
+//
+// It is the seam between "what to show" and "how to show it": everything above it (HTTP, the admin
+// UI, the TV client) deals in Slots, and everything below it deals in assets and arithmetic.
+package playlist
+
+import (
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"sync"
+	"time"
+
+	"chromatrope/brain/internal/config"
+	"chromatrope/brain/internal/immich"
+	"chromatrope/brain/internal/selection"
+	"chromatrope/brain/internal/store"
+)
+
+// A Slot is one turn on screen: the asset, why it was chosen, and the hints a renderer needs.
+type Slot struct {
+	Asset  immich.Asset
+	Source string      // display name of the bucket it came from
+	Pool   immich.Pool // why it is in the library at all
+	Burst  int         // how many frames this moment collapsed
+	Faces  []immich.Face
+}
+
+// Diagnostics is what the admin UI shows to explain a plan. Every number here answers a question
+// somebody will ask while tuning: why so few sources, why that photo again, why so slow.
+type Diagnostics struct {
+	PoolAssets      int
+	Buckets         int
+	Moments         int
+	ExcludedRecent  int
+	ExcludedSimilar int
+	DistinctSources int
+	LibraryAge      time.Duration
+	Seed            uint64
+
+	// Stage timings, because "the plan felt slow" is not a diagnosis. These are what caught a
+	// vector query that had quietly stopped using its index.
+	LibraryTime time.Duration
+	HistoryTime time.Duration
+	SimilarTime time.Duration
+	DrawTime    time.Duration
+	FacesTime   time.Duration
+	Elapsed     time.Duration
+}
+
+// Planner produces plans from a library snapshot.
+type Planner struct {
+	src  immich.Source
+	hist *store.Store
+	cfg  *config.Config
+
+	mu       sync.Mutex
+	snapshot *snapshot
+}
+
+// snapshot is the library as last read. Assembling it costs a fraction of a second next to the
+// database, but a slideshow asks for slots constantly and the library changes slowly.
+type snapshot struct {
+	albums  []immich.Album
+	assets  []immich.Asset
+	takenAt time.Time
+}
+
+// New wires a planner.
+func New(src immich.Source, hist *store.Store, cfg *config.Config) *Planner {
+	return &Planner{src: src, hist: hist, cfg: cfg}
+}
+
+// Library returns the current snapshot, refreshing it when stale.
+func (p *Planner) Library(ctx context.Context) ([]immich.Album, []immich.Asset, time.Time, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	ttl := time.Duration(p.cfg.Immich.RefreshInterval)
+	if p.snapshot != nil && time.Since(p.snapshot.takenAt) < ttl {
+		s := p.snapshot
+		return s.albums, s.assets, s.takenAt, nil
+	}
+
+	viewers, err := p.viewerIDs(ctx)
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+
+	albums, err := p.src.Albums(ctx, viewers)
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	assets, err := p.src.Pool(ctx, immich.PoolSpec{
+		Viewers:         viewers,
+		IncludePartners: p.cfg.Immich.PartnersIncluded(),
+		Favorites:       true,
+		MinRating:       4,
+		Recent:          500,
+	})
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+
+	p.snapshot = &snapshot{albums: albums, assets: assets, takenAt: time.Now()}
+	return albums, assets, p.snapshot.takenAt, nil
+}
+
+// Invalidate drops the cached snapshot, so the next plan re-reads the library. The admin UI calls
+// this after a settings change that alters what is eligible.
+func (p *Planner) Invalidate() {
+	p.mu.Lock()
+	p.snapshot = nil
+	p.mu.Unlock()
+}
+
+func (p *Planner) viewerIDs(ctx context.Context) ([]string, error) {
+	users, err := p.src.ResolveViewers(ctx, p.cfg.Immich.Viewers)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(users))
+	for _, u := range users {
+		ids = append(ids, u.ID)
+	}
+	return ids, nil
+}
+
+// Options tune a single plan.
+type Options struct {
+	Device string
+	Slots  int
+	Seed   uint64
+	// Record writes the plan into playback history. The TV reports what it actually displayed, so
+	// only that path should record; previews in the admin UI must not pollute history.
+	Record bool
+}
+
+// Plan draws the next slots.
+func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, error) {
+	started := time.Now()
+	if opts.Slots <= 0 {
+		opts.Slots = 1
+	}
+	if opts.Device == "" {
+		opts.Device = "unknown"
+	}
+
+	stage := time.Now()
+	albums, assets, takenAt, err := p.Library(ctx)
+	if err != nil {
+		return nil, Diagnostics{}, err
+	}
+	if len(assets) == 0 {
+		return nil, Diagnostics{}, fmt.Errorf("nothing to show: the pool is empty")
+	}
+	libraryTime := time.Since(stage)
+
+	sel := p.cfg.Selection
+
+	stage = time.Now()
+	recent, err := p.hist.ShownSince(ctx, time.Now().Add(-time.Duration(sel.HistoryWindow)))
+	if err != nil {
+		return nil, Diagnostics{}, err
+	}
+	refs, err := p.hist.LastShown(ctx, sel.Diversity.ReferenceSlots)
+	if err != nil {
+		return nil, Diagnostics{}, err
+	}
+	historyTime := time.Since(stage)
+
+	stage = time.Now()
+	similar := map[string]bool{}
+	if sel.Diversity.On() {
+		similar, err = p.src.SimilarTo(ctx, refs, sel.Diversity.Neighbours, sel.Diversity.MaxDistance)
+		if err != nil {
+			return nil, Diagnostics{}, err
+		}
+	}
+	similarTime := time.Since(stage)
+
+	diag := Diagnostics{
+		PoolAssets:      len(assets),
+		ExcludedRecent:  countIn(assets, recent),
+		ExcludedSimilar: countIn(assets, similar),
+		LibraryAge:      time.Since(takenAt),
+		LibraryTime:     libraryTime,
+		HistoryTime:     historyTime,
+		SimilarTime:     similarTime,
+	}
+
+	// Assets drawn during this batch join the veto set as we go, so a plan does not repeat itself
+	// before its history rows even exist.
+	drawnNow := map[string]bool{}
+
+	sopts := sel.Options()
+	sopts.Reject = func(a immich.Asset) bool {
+		return recent[a.ID] || similar[a.ID] || drawnNow[a.ID]
+	}
+
+	seed := opts.Seed
+	if seed == 0 {
+		seed = rand.Uint64()
+	}
+	diag.Seed = seed
+	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
+
+	stage = time.Now()
+	sampler := selection.NewSampler(assets, albums, sopts, rng)
+	for _, b := range sampler.Buckets() {
+		diag.Buckets++
+		diag.Moments += len(b.Clusters)
+	}
+
+	slots := make([]Slot, 0, opts.Slots)
+	sources := map[string]bool{}
+	ids := make([]string, 0, opts.Slots)
+
+	for range opts.Slots {
+		pick, ok := sampler.Next()
+		if !ok {
+			break
+		}
+		drawnNow[pick.Asset.ID] = true
+		sources[pick.Bucket] = true
+		ids = append(ids, pick.Asset.ID)
+		slots = append(slots, Slot{
+			Asset:  pick.Asset,
+			Source: pick.Bucket,
+			Pool:   pick.Kind,
+			Burst:  pick.ClusterSize,
+		})
+	}
+
+	diag.DrawTime = time.Since(stage)
+
+	// Faces come back for the whole batch in one query — the cost that made face bias impractical
+	// over the HTTP API is simply gone here.
+	stage = time.Now()
+	faces, err := p.src.Faces(ctx, ids)
+	if err != nil {
+		return nil, Diagnostics{}, err
+	}
+	for i := range slots {
+		slots[i].Faces = faces[slots[i].Asset.ID]
+	}
+	diag.FacesTime = time.Since(stage)
+
+	if opts.Record {
+		now := time.Now()
+		for _, s := range slots {
+			if err := p.hist.Record(ctx, opts.Device, s.Asset.ID, s.Source, now); err != nil {
+				return nil, Diagnostics{}, err
+			}
+		}
+	}
+
+	diag.DistinctSources = len(sources)
+	diag.Elapsed = time.Since(started)
+	return slots, diag, nil
+}
+
+func countIn(assets []immich.Asset, set map[string]bool) int {
+	n := 0
+	for _, a := range assets {
+		if set[a.ID] {
+			n++
+		}
+	}
+	return n
+}

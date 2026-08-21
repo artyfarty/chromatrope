@@ -400,6 +400,62 @@ func (s *Store) hydrate(ctx context.Context, ids []string, viewers []string) ([]
 	return assets, rows.Err()
 }
 
+// SimilarTo finds assets that look like the given references.
+//
+// One indexed nearest-neighbour query per reference, rather than one range query over the whole
+// table: vchord's index answers "nearest to this" quickly but has nothing to offer a "everything
+// within distance X" scan, which would fall back to reading every embedding in the library.
+//
+// Cost on the reference library is a few milliseconds per reference once warm, so a batch of slots
+// pays this once rather than per candidate.
+func (s *Store) SimilarTo(ctx context.Context, refIDs []string, perRef int, maxDistance float64) (map[string]bool, error) {
+	similar := map[string]bool{}
+	if len(refIDs) == 0 || perRef <= 0 || maxDistance <= 0 {
+		return similar, nil
+	}
+
+	for _, ref := range refIDs {
+		// The probe vector must reach the planner as a scalar subquery, not as a joined CTE.
+		// Written as a join, the ORDER BY expression references another relation's column, the
+		// vector index becomes unusable, and the query degrades to a sequential scan plus sort over
+		// every embedding in the library — measured at ~1 s per reference against 7 ms with the
+		// index. Both plans return identical rows, so this is invisible until someone profiles it.
+		// The row limit is interpolated rather than bound. As a parameter it is invisible to the
+		// planner when it builds a generic plan, which then cannot tell that only a handful of rows
+		// are wanted and falls back to scanning and sorting the whole table. perRef is an int the
+		// brain controls, so there is nothing to inject.
+		rows, err := s.pool.Query(ctx, fmt.Sprintf(`
+			SELECT s."assetId"::text,
+			       (s.embedding <=> (SELECT embedding FROM smart_search WHERE "assetId" = $1::uuid))::float8
+			FROM smart_search s
+			ORDER BY s.embedding <=> (SELECT embedding FROM smart_search WHERE "assetId" = $1::uuid)
+			LIMIT %d`, perRef), ref)
+		if err != nil {
+			return nil, fmt.Errorf("query similar assets: %w", err)
+		}
+
+		for rows.Next() {
+			var (
+				id       string
+				distance float64
+			)
+			if err := rows.Scan(&id, &distance); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("scan similar asset: %w", err)
+			}
+			if distance <= maxDistance {
+				similar[id] = true
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, fmt.Errorf("query similar assets: %w", err)
+		}
+	}
+	return similar, nil
+}
+
 // Faces returns detected faces keyed by asset id. Passing no ids returns faces for every asset
 // that has them — which is one query for the whole library, rather than the API's one request per
 // portrait.

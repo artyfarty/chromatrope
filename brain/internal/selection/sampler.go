@@ -43,6 +43,13 @@ type Options struct {
 	// immediately. This is a within-session courtesy; real cross-device history is the brain's
 	// persistent store.
 	AvoidRepeatWindow int
+
+	// Reject vetoes a candidate — used for playback history and visual-diversity scoring, both of
+	// which need context the sampler has no business knowing about.
+	//
+	// It is a preference, not a guarantee: retries are bounded, because on a small library every
+	// candidate can legitimately be objectionable and the slideshow still has to produce a slot.
+	Reject func(immich.Asset) bool
 }
 
 // A Bucket is something the sampler picks *from* before it picks a photo: usually an album, or one
@@ -163,8 +170,9 @@ func (s *Sampler) Next() (Pick, bool) {
 		return Pick{}, false
 	}
 
-	// Rejection sampling: draw, and redraw if the burst was shown too recently. Bounded, because
-	// on a small library every candidate may legitimately be "recent" and the show must go on.
+	// Rejection sampling: draw, and redraw if the burst came up too recently or a caller's veto
+	// turns it down. Bounded, because on a small library every candidate may legitimately be
+	// objectionable and the show must go on.
 	const attempts = 12
 	var pick Pick
 	for i := range attempts {
@@ -182,7 +190,11 @@ func (s *Sampler) Next() (Pick, bool) {
 			ClusterSize: cluster.Size(),
 			Weight:      b.Weight,
 		}
-		if i == attempts-1 || !s.recentSet[key] {
+
+		last := i == attempts-1
+		vetoed := s.recentSet[key] ||
+			(s.opts.Reject != nil && s.opts.Reject(pick.Asset))
+		if last || !vetoed {
 			s.remember(key)
 			return pick, true
 		}

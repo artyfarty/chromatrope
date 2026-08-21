@@ -11,7 +11,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"math/rand/v2"
 	"os"
 	"os/signal"
 	"sort"
@@ -23,7 +22,9 @@ import (
 	"chromatrope/brain/internal/config"
 	"chromatrope/brain/internal/immich"
 	"chromatrope/brain/internal/immich/pg"
+	"chromatrope/brain/internal/playlist"
 	"chromatrope/brain/internal/selection"
+	"chromatrope/brain/internal/store"
 )
 
 func main() {
@@ -37,6 +38,8 @@ func run() error {
 	cfgPath := flag.String("config", "config.local.yaml", "path to the configuration file")
 	slots := flag.Int("n", 20, "how many slots to draw (plan)")
 	seed := flag.Uint64("seed", 0, "random seed; 0 picks one, any other value makes the run reproducible")
+	device := flag.String("device", "cli", "device name recorded in playback history (plan)")
+	record := flag.Bool("record", false, "write the drawn slots into playback history (plan)")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -53,9 +56,10 @@ func run() error {
 	case "probe":
 		return probe(ctx, cfg)
 	case "plan":
-		return plan(ctx, cfg, *slots, *seed)
+		return plan(ctx, cfg, *slots, *seed, *device, *record)
 	default:
-		return fmt.Errorf("usage: brain [-config path] {users | probe | plan [-n slots] [-seed n]}")
+		return fmt.Errorf("usage: brain [-config path] " +
+			"{users | probe | plan [-n slots] [-seed n] [-device name] [-record]}")
 	}
 }
 
@@ -179,58 +183,74 @@ func probe(ctx context.Context, cfg *config.Config) error {
 }
 
 // plan draws slots the way the slideshow would, and shows why each one was chosen.
-func plan(ctx context.Context, cfg *config.Config, slots int, seed uint64) error {
+func plan(ctx context.Context, cfg *config.Config, slots int, seed uint64, device string, record bool) error {
 	s, err := open(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer s.store.Close()
 
-	albums, err := s.store.Albums(ctx, s.ids)
+	hist, err := store.Open(cfg.Store.Path)
 	if err != nil {
 		return err
 	}
-	assets, err := s.store.Pool(ctx, s.spec)
-	if err != nil {
-		return err
-	}
+	defer hist.Close()
 
-	if seed == 0 {
-		seed = rand.Uint64()
-	}
-	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
-	sampler := selection.NewSampler(assets, albums, cfg.Selection.Options(), rng)
-
+	planner := playlist.New(s.store, hist, cfg)
 	fmt.Printf("  showing the library of: %s\n\n", s.describe())
-	reportBuckets(sampler)
 
-	fmt.Printf("  drawing %d slots (seed %d)\n\n", slots, seed)
+	drawn, diag, err := planner.Plan(ctx, playlist.Options{
+		Device: device,
+		Slots:  slots,
+		Seed:   seed,
+		Record: record,
+	})
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("  %d assets in %d buckets, %d distinct moments after burst clustering\n",
+		diag.PoolAssets, diag.Buckets, diag.Moments)
+	fmt.Printf("  vetoed: %d seen within the history window, %d too similar to what was shown last\n",
+		diag.ExcludedRecent, diag.ExcludedSimilar)
+	fmt.Printf("  timings: library %s, history %s, similarity %s, draw %s, faces %s (total %s)\n",
+		ms(diag.LibraryTime), ms(diag.HistoryTime), ms(diag.SimilarTime),
+		ms(diag.DrawTime), ms(diag.FacesTime), ms(diag.Elapsed))
+	fmt.Printf("  drawing %d slots (seed %d)\n\n", slots, diag.Seed)
+
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "  #\tSOURCE\tPOOL\tBURST\tTAKEN\tSHAPE")
-	drawn := map[string]int{}
-	for i := 1; i <= slots; i++ {
-		pick, ok := sampler.Next()
-		if !ok {
-			return fmt.Errorf("nothing to show: the pool is empty")
-		}
-		drawn[pick.Bucket]++
+	fmt.Fprintln(w, "  #\tSOURCE\tPOOL\tBURST\tTAKEN\tSHAPE\tFACES")
+	for i, slot := range drawn {
 		shape := "landscape"
-		if pick.Asset.IsPortrait() {
+		if slot.Asset.IsPortrait() {
 			shape = "portrait"
-		} else if pick.Asset.Width == 0 {
+		} else if slot.Asset.Width == 0 {
 			shape = "unknown"
 		}
 		burst := "-"
-		if pick.ClusterSize > 1 {
-			burst = fmt.Sprintf("1 of %d", pick.ClusterSize)
+		if slot.Burst > 1 {
+			burst = fmt.Sprintf("1 of %d", slot.Burst)
 		}
-		fmt.Fprintf(w, "  %d\t%s\t%s\t%s\t%s\t%s\n",
-			i, truncate(pick.Bucket, 32), pick.Kind, burst,
-			pick.Asset.TakenAt.Format("2006-01-02"), shape)
+		faces := "-"
+		if n := len(slot.Faces); n > 0 {
+			faces = fmt.Sprintf("%d", n)
+		}
+		fmt.Fprintf(w, "  %d\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			i+1, truncate(slot.Source, 32), slot.Pool, burst,
+			slot.Asset.TakenAt.Format("2006-01-02"), shape, faces)
 	}
 	w.Flush()
 
-	fmt.Printf("\n  %d distinct sources across %d slots\n", len(drawn), slots)
+	fmt.Printf("\n  %d distinct sources across %d slots", diag.DistinctSources, len(drawn))
+	if record {
+		fmt.Print(" (recorded in history)")
+	}
+	fmt.Println()
+
+	if st, err := hist.Stats(ctx); err == nil && st.Records > 0 {
+		fmt.Printf("  history holds %d plays of %d assets across %d devices\n",
+			st.Records, st.Assets, st.Devices)
+	}
 	return nil
 }
 
@@ -271,6 +291,8 @@ func timed[T any](label string, fn func() (T, error)) (T, error) {
 	}
 	return v, err
 }
+
+func ms(d time.Duration) string { return d.Round(time.Millisecond).String() }
 
 func took(since time.Time) string {
 	return time.Since(since).Round(time.Millisecond).String()

@@ -53,6 +53,15 @@ type Source interface {
 	// every asset that has faces.
 	Faces(ctx context.Context, assetIDs []string) (map[string][]Face, error)
 
+	// SimilarTo returns assets that look like the given references, using the library's own
+	// semantic embeddings: for each reference its nearest neighbours, keeping those closer than
+	// maxDistance.
+	//
+	// This is the axis temporal clustering cannot see. Visual near-duplicates in a real library
+	// are spread across years — the same view of the same place, photographed on five separate
+	// trips — so nothing time-based will ever group them.
+	SimilarTo(ctx context.Context, refIDs []string, perRef int, maxDistance float64) (map[string]bool, error)
+
 	// Close releases whatever the transport holds open.
 	Close()
 }

@@ -23,7 +23,33 @@ import (
 type Config struct {
 	Immich    Immich    `yaml:"immich"`
 	Selection Selection `yaml:"selection"`
+	Store     Store     `yaml:"store"`
 }
+
+// Store is where the brain keeps its own state — playback history, and later per-device settings.
+// Immich's database is never written to; this is the only thing the brain owns.
+type Store struct {
+	Path string `yaml:"path"`
+}
+
+// Diversity scores candidates by how visually similar they are to what was shown recently, using
+// the library's own semantic embeddings.
+//
+// This catches what burst clustering structurally cannot: near-duplicates spread across years
+// rather than seconds — the same view photographed on five separate trips.
+type Diversity struct {
+	Enabled *bool `yaml:"enabled"`
+	// ReferenceSlots is how many recently shown assets a candidate is compared against.
+	ReferenceSlots int `yaml:"reference_slots"`
+	// Neighbours is how many nearest neighbours to pull per reference.
+	Neighbours int `yaml:"neighbours"`
+	// MaxDistance is the cosine distance below which two images count as "the same look". On the
+	// reference library, near neighbours sit around 0.05 and the population median is 0.45.
+	MaxDistance float64 `yaml:"max_distance"`
+}
+
+// On reports the effective setting.
+func (d Diversity) On() bool { return d.Enabled == nil || *d.Enabled }
 
 // Selection holds the knobs of the selection model. What each one does, and the tension between
 // them, is documented in docs/selection-model.md — this struct is only their home.
@@ -35,6 +61,10 @@ type Selection struct {
 	EventDamping       float64            `yaml:"event_damping"`
 	AvoidRepeatWindow  int                `yaml:"avoid_repeat_window"`
 	Pools              map[string]float64 `yaml:"pools"`
+
+	// HistoryWindow is how long an asset stays "recently seen" and is passed over.
+	HistoryWindow Duration  `yaml:"history_window"`
+	Diversity     Diversity `yaml:"diversity"`
 
 	exempt *regexp.Regexp // compiled at load so a bad pattern fails at startup, not mid-slideshow
 }
@@ -88,6 +118,10 @@ type Immich struct {
 	// viewers' own. Defaults to true: if two people have deliberately partnered in Immich, a shared
 	// frame showing both is the expected reading.
 	IncludePartners *bool `yaml:"include_partners"`
+
+	// RefreshInterval is how often the library snapshot is rebuilt. Assembling the pool costs a
+	// fraction of a second next to the database, but doing it per request would be silly.
+	RefreshInterval Duration `yaml:"refresh_interval"`
 }
 
 // PartnersIncluded resolves the tri-state pointer into the effective setting.
@@ -185,6 +219,27 @@ func (c *Config) applyDefaults() {
 	}
 	if s.AvoidRepeatWindow == 0 {
 		s.AvoidRepeatWindow = 50
+	}
+	if s.HistoryWindow == 0 {
+		s.HistoryWindow = Duration(72 * time.Hour)
+	}
+	if s.Diversity.ReferenceSlots == 0 {
+		s.Diversity.ReferenceSlots = 8
+	}
+	if s.Diversity.Neighbours == 0 {
+		s.Diversity.Neighbours = 40
+	}
+	if s.Diversity.MaxDistance == 0 {
+		// Near neighbours on the reference library sit around 0.05 while the population median is
+		// 0.45, so this threshold is comfortably inside the "same look" cluster.
+		s.Diversity.MaxDistance = 0.15
+	}
+
+	if c.Store.Path == "" {
+		c.Store.Path = "chromatrope.db"
+	}
+	if c.Immich.RefreshInterval == 0 {
+		c.Immich.RefreshInterval = Duration(15 * time.Minute)
 	}
 	// ExemptAlbumPattern stays empty by default, always: any real pattern describes one person's
 	// library and belongs only in their own config file.

@@ -83,6 +83,24 @@ For comparison, the same face data over the HTTP API costs one request per portr
 minutes of warm-up in the predecessor project. Pool assembly over the API costs one paginated
 request sequence *per album*. This is the measurement that justifies [adr/0002](adr/0002-brain-placement.md).
 
+### The vector index is easy to lose by accident
+
+Nearest-neighbour queries against `smart_search` are only fast while the planner can use
+`clip_index`. Two ordinary-looking ways of writing the same query silently disable it, and both were
+hit while building the diversity scorer:
+
+- **The probe vector must arrive as a scalar subquery, not a joined CTE.** Written as
+  `WITH probe AS (…) SELECT … FROM smart_search s, probe p ORDER BY s.embedding <=> p.embedding`,
+  the sort key references another relation's column, the index cannot serve it, and the plan becomes
+  a sequential scan plus a sort of every embedding in the library — cost 2925 against 47.
+- **The row limit must not be a bound parameter.** With `LIMIT $2`, the generic plan cannot tell
+  that only a handful of rows are wanted and falls back to the same scan-and-sort. Measured on a
+  batch of eight references: **8.7 s with `LIMIT $2`, 147 ms with the limit interpolated.**
+
+Both variants return identical rows, so nothing fails — the feature just becomes too slow to use,
+which is the kind of regression that gets blamed on "vector search being heavy". Any change to these
+queries should be checked with `EXPLAIN` looking for `Index Scan using clip_index`.
+
 Two things the probe turned up that are worth building on:
 
 - **`asset.thumbhash` is populated for every asset** — a few dozen bytes that decode to a blurred
