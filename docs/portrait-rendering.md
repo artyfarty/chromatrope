@@ -1,0 +1,77 @@
+# Portrait rendering — Ken Burns, face bias, orientation
+
+Portraits are the hard case for a landscape TV: centre-cropping a tall image throws away most of it
+and usually decapitates the subject. Findings here are carried over from the predecessor fork, where
+they were developed against a real library, plus what the new architecture lets us do better.
+
+## Vertical Ken Burns pan
+
+For an image taller than the display, apply a scale plus a vertical translation that pans it
+top-to-bottom (or the reverse) across the slot's dwell time.
+
+This is the primary treatment because it works for **100 %** of portraits and needs no server-side
+analysis. In Compose it is a `graphicsLayer` transform, i.e. a GPU-composited RenderNode property —
+panning is close to free, and the same mechanism generalises to slow drifts on landscape images.
+
+## Face-aware biasing (a refinement, not a prerequisite)
+
+When a portrait has detected faces, narrow the pan range so the subject stays in frame throughout, and
+start the pan from the side away from the face. With multiple faces, bias toward the largest box or
+the centre of mass — visually fine for small groups.
+
+Sizing expectation from the predecessor project: only about **39 %** of portraits in a real library
+had any ML-detected face. Face bias therefore must be a refinement layered on the uniform pan, never
+a precondition for cinematic treatment — the majority path is the plain pan.
+
+### The coordinate-frame trap
+
+Immich's face bounding boxes are **not** in the original asset's coordinate system. They are in the
+frame of the downscaled preview the ML ran on, which Immich caps somewhere around 1440–2160 px on the
+long side regardless of the original:
+
+```
+asset.width / height           → original dimensions          (e.g. 4000×6000)
+face.imageWidth / imageHeight  → the ML frame the box lives in (e.g. 1440×2160)
+face.boundingBoxX1..Y2         → pixel coords inside that ML frame
+```
+
+Normalise against **`face.imageWidth`/`imageHeight`**, never against the asset dimensions, then
+project the resulting 0..1 fraction onto whatever is actually displayed. Getting this wrong shifts
+every box consistently toward the upper-left, because the naïve ratio treats the coordinates as too
+small a fraction of the image.
+
+Whether the boxes are stored pre- or post-EXIF-rotation was never rigorously proven; sampling
+suggested Immich normalises before storing. If boxes come out misaligned specifically on
+EXIF-rotated assets, that is the thing to check first.
+
+## Orientation: a defect the brain should now fix outright
+
+**Symptom.** A small share of shot-in-portrait photos decode with landscape pixel dimensions, so any
+aspect-ratio branch classifies them as landscape: they get centre-cropped sideways and sit still while
+correct portraits pan, which makes them very conspicuous.
+
+**Cause.** Not a rendering bug — a pan only scales and translates, it never rotates. The usual root
+cause is upstream: preview generation stripped EXIF orientation from the served image without
+rotating the pixels first (seen with some HEIC sources, re-scans, and certain camera makes).
+
+**Diagnosis.** Open the asset in Immich's own web UI. Sideways there too → server-side; a *Refresh
+metadata* / *Regenerate thumbnail* usually fixes it. Correct there but sideways for us → our decode
+path.
+
+**Why it is cheap to fix now.** In the predecessor app this was deferred because the fix meant
+re-reading EXIF from the stream on the client and rotating bitmaps in the hot path, with a benchmark
+needed to prove it didn't slow down the common correct case. With the brain proxying and normalising
+media (see [immich-integration.md](immich-integration.md)), orientation can be resolved **once,
+server-side, off the playback path**: compare stored EXIF orientation and dimensions against the
+decoded frame, rotate when they disagree, cache the corrected result, and hand the TV an image that
+is already upright. The client keeps a single trivial rule — trust what it is given.
+
+## Related opportunities
+
+Once portraits are reliably upright and their subject location is known, two features become
+natural rather than special-cased:
+
+- **Portrait pairing** — show two portraits side by side in one slot instead of pillar-boxing one,
+  which is also the simplest useful collage and a good first exercise of the layout engine.
+- **Backdrop fill** — instead of black bars, a blurred, darkened enlargement of the same image or a
+  wash of its dominant colour, computed once by the brain and shipped as a render hint.

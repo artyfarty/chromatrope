@@ -1,0 +1,42 @@
+# Local Claude state that should never be committed
+.claude/settings.local.json
+
+# Secrets / local config overrides
+*.local.yaml
+*.local.yml
+*.local.toml
+.env
+.env.*
+secrets.*
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Go (brain/)
+/brain/bin/
+*.test
+*.out
+
+# Android / Gradle (tv/)
+*.iml
+.gradle/
+local.properties
+/tv/build/
+/tv/*/build/
+/tv/captures/
+.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Node (config SPA)
+node_modules/
+dist/
+
+# Scratch
+/tmp/
