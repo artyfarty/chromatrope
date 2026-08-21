@@ -325,7 +325,7 @@ func (s *Store) Pool(ctx context.Context, spec immich.PoolSpec) ([]immich.Asset,
 		ids = append(ids, id)
 	}
 
-	assets, err := s.hydrate(ctx, ids, spec.Viewers)
+	assets, err := s.hydrate(ctx, ids, spec.Viewers, spec.AlbumIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -337,11 +337,17 @@ func (s *Store) Pool(ctx context.Context, spec immich.PoolSpec) ([]immich.Asset,
 
 // hydrate fetches full rows, EXIF and album attribution for a set of asset ids.
 //
-// Attribution is restricted to albums the viewers can see, so the on-screen source label can never
-// name an album that is not theirs.
-func (s *Store) hydrate(ctx context.Context, ids []string, viewers []string) ([]immich.Asset, error) {
+// Attribution is restricted twice over: to albums the viewers can see, so a source label can never
+// name an album that is not theirs; and to the albums actually chosen, so choosing 65 albums does
+// not produce a hundred sources because some of those photos also live in albums nobody picked.
+func (s *Store) hydrate(ctx context.Context, ids, viewers, albumIDs []string) ([]immich.Asset, error) {
 	p := &params{}
 	idParam := p.add(ids)
+
+	chosenAlbums := ""
+	if len(albumIDs) > 0 {
+		chosenAlbums = ` AND aa."albumId" = ANY(` + p.add(albumIDs) + `::uuid[])`
+	}
 	sql := `
 		SELECT a.id::text,
 		       a.type,
@@ -364,7 +370,7 @@ func (s *Store) hydrate(ctx context.Context, ids []string, viewers []string) ([]
 		-- The visibility predicate rides on the LEFT JOIN rather than the WHERE clause: in WHERE
 		-- it would drop assets that have no viewer-visible album instead of leaving them
 		-- unattributed, which is how a favourite outside any album would vanish from the pool.
-		LEFT JOIN album_asset aa ON aa."assetId" = a.id` +
+		LEFT JOIN album_asset aa ON aa."assetId" = a.id` + chosenAlbums +
 		visibleAlbum(p, `aa."albumId"`, viewers) + `
 		WHERE a.id = ANY(` + idParam + `::uuid[])
 		GROUP BY a.id, e."assetId"`
