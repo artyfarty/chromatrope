@@ -40,3 +40,6 @@ dist/
 
 # Scratch
 /tmp/
+
+# Spike outputs (may contain library specifics)
+/spikes/**/out/
