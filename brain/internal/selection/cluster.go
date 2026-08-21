@@ -36,13 +36,20 @@ func (c Cluster) Representative(rng *rand.Rand) immich.Asset {
 	return c.Members[rng.IntN(len(c.Members))]
 }
 
-// ClusterByTime groups assets into bursts separated by more than gap.
+// ClusterByTime groups assets into bursts: each photo within gap of the previous one continues the
+// current burst, and a burst is closed once it has spanned maxSpan.
+//
+// The span limit is not a detail. Chaining alone is unbounded — during continuous shooting every
+// frame sits within a couple of minutes of the last, so an entire two-hour session collapses into a
+// single slot. Observed on a real library: one cluster of 116 photos standing in for a whole
+// evening. A burst is meant to be "the same moment"; past some duration it is an event, and an
+// event deserves more than one slot.
 //
 // A zero or negative gap disables clustering — every asset becomes its own cluster. That is also
 // the behaviour for albums matching the exempt pattern (see docs/selection-model.md): bulk-digitised
 // material carries identical or meaningless capture timestamps, and clustering would collapse a
-// whole album into a single slot.
-func ClusterByTime(assets []immich.Asset, gap time.Duration) []Cluster {
+// whole album into a single slot. A zero maxSpan leaves the span unbounded.
+func ClusterByTime(assets []immich.Asset, gap, maxSpan time.Duration) []Cluster {
 	if len(assets) == 0 {
 		return nil
 	}
@@ -68,7 +75,9 @@ func ClusterByTime(assets []immich.Asset, gap time.Duration) []Cluster {
 		current  = Cluster{Members: []immich.Asset{sorted[0]}, Start: sorted[0].TakenAt, End: sorted[0].TakenAt}
 	)
 	for _, a := range sorted[1:] {
-		if a.TakenAt.Sub(current.End) <= gap {
+		withinGap := a.TakenAt.Sub(current.End) <= gap
+		withinSpan := maxSpan <= 0 || a.TakenAt.Sub(current.Start) <= maxSpan
+		if withinGap && withinSpan {
 			current.Members = append(current.Members, a)
 			current.End = a.TakenAt
 			continue

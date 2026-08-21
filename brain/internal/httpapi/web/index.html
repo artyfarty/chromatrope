@@ -63,7 +63,7 @@
 	button:disabled { opacity: .5; cursor: default; }
 	.actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
-	.content { padding: 20px 24px; min-width: 0; }
+	.content { padding: 20px 24px; min-width: 0; overflow-x: hidden; }
 	.tabs { display: flex; gap: 6px; margin-bottom: 16px; }
 	.tabs button { background: transparent; border: 1px solid var(--line); color: var(--ink-dim); font-weight: 500; }
 	.tabs button.on { background: var(--panel-2); color: var(--ink); border-color: var(--accent); }
@@ -72,6 +72,7 @@
 	.diag b { color: var(--ink); }
 
 	.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+	.card .frame { overflow: hidden; }
 	.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 	.card .frame { position: relative; aspect-ratio: 4 / 3; background: var(--panel-2); }
 	.card img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -87,7 +88,9 @@
 	.face { position: absolute; border: 1.5px solid var(--accent-2); border-radius: 3px; pointer-events: none; }
 	.meta { padding: 8px 10px; font-size: 12px; }
 	.meta .src { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.meta .sub { color: var(--ink-dim); display: flex; justify-content: space-between; gap: 8px; }
+	.meta .sub { color: var(--ink-dim); display: flex; justify-content: space-between; gap: 8px;
+	             white-space: nowrap; }
+	.meta .sub span:last-child { overflow: hidden; text-overflow: ellipsis; }
 
 	table { width: 100%; border-collapse: collapse; font-size: 13px; }
 	th { text-align: left; font-weight: 600; color: var(--ink-dim); font-size: 11px;
@@ -117,6 +120,12 @@
 				<div class="label-row"><span>Burst gap</span><span id="burst_gap-v"></span></div>
 				<input type="range" id="burst_gap" min="0" max="600" step="10">
 				<div class="hint">Photos closer than this share one slot.</div>
+			</label>
+			<label>
+				<div class="label-row"><span>Burst max length</span><span id="burst_max_span-v"></span></div>
+				<input type="range" id="burst_max_span" min="0" max="3600" step="60">
+				<div class="hint">A burst is split once it runs this long — otherwise continuous
+				shooting chains into one slot.</div>
 			</label>
 			<label>
 				<div class="label-row"><span>Exempt albums</span></div>
@@ -179,10 +188,35 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
+
+// Must match the .card .frame aspect-ratio in the stylesheet.
+const CARD_ASPECT = 4 / 3;
+
+// Map a rectangle given in fractions of the whole image onto an element showing a centre crop of it
+// (object-fit: cover). Returns null when the image aspect is unknown.
+function coverRect(f, imageAspect, frameAspect) {
+	if (!isFinite(imageAspect) || imageAspect <= 0) return null;
+	let { x, y, w, h } = f;
+	if (imageAspect > frameAspect) {
+		// Wider than the frame: sides are cropped.
+		const visible = frameAspect / imageAspect;
+		const off = (1 - visible) / 2;
+		x = (x - off) / visible;
+		w = w / visible;
+	} else {
+		// Taller than the frame: top and bottom are cropped — the portrait case.
+		const visible = imageAspect / frameAspect;
+		const off = (1 - visible) / 2;
+		y = (y - off) / visible;
+		h = h / visible;
+	}
+	return { x, y, w, h };
+}
 const state = { settings: null, tab: 'plan', mediaOK: false, busy: false };
 
 const KNOBS = [
 	{ id: 'burst_gap',         kind: 'seconds' },
+	{ id: 'burst_max_span',    kind: 'seconds' },
 	{ id: 'size_exponent',     kind: 'float'   },
 	{ id: 'event_damping',     kind: 'float'   },
 	{ id: 'event_spread_days', kind: 'int', unit: ' d' },
@@ -296,9 +330,18 @@ async function showPlan() {
 			: `<div class="missing">no media<br>${escapeHTML(slot.asset_id.slice(0, 8))}</div>`;
 		// Face rectangles are drawn over the crop to make the coordinate-frame normalisation
 		// visible: if boxes ever drift to the top-left, the wrong frame is being divided by.
-		const faces = slot.faces ? slot.faces.map((f) =>
-			`<div class="face" style="left:${f.x * 100}%;top:${f.y * 100}%;width:${f.w * 100}%;height:${f.h * 100}%"></div>`
-		).join('') : '';
+		//
+		// They are fractions of the whole photo, but the thumbnail is object-fit: cover — so the
+		// element shows a centre crop of it. Mapping fractions straight onto the element would put
+		// every box in the wrong place, worst of all on portraits, where cover discards most of the
+		// height. So undo the crop analytically; the photo's own aspect is already in the plan, no
+		// waiting for the image to load.
+		const faces = (slot.faces || []).map((f) => {
+			const r = coverRect(f, slot.width / slot.height, CARD_ASPECT);
+			if (!r) return '';
+			return `<div class="face" style="left:${r.x * 100}%;top:${r.y * 100}%;` +
+			       `width:${r.w * 100}%;height:${r.h * 100}%"></div>`;
+		}).join('');
 		return `<div class="card">
 			<div class="frame">${img}${faces}
 				${slot.burst > 1 ? `<div class="badge">1 of ${slot.burst}</div>` : ''}

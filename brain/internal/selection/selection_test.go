@@ -19,7 +19,7 @@ func TestClusterByTimeCollapsesBursts(t *testing.T) {
 		at(base.Add(31 * time.Minute)), //
 	}
 
-	clusters := ClusterByTime(assets, 2*time.Minute)
+	clusters := ClusterByTime(assets, 2*time.Minute, 0)
 
 	if len(clusters) != 2 {
 		t.Fatalf("expected 2 bursts, got %d", len(clusters))
@@ -39,7 +39,7 @@ func TestClusterByTimeFollowsChains(t *testing.T) {
 		assets = append(assets, at(base.Add(time.Duration(i)*time.Minute)))
 	}
 
-	clusters := ClusterByTime(assets, 90*time.Second)
+	clusters := ClusterByTime(assets, 90*time.Second, 0)
 
 	if len(clusters) != 1 {
 		t.Fatalf("expected one chained burst, got %d clusters", len(clusters))
@@ -49,12 +49,38 @@ func TestClusterByTimeFollowsChains(t *testing.T) {
 	}
 }
 
+// Chaining without a span limit is unbounded: during continuous shooting every frame is within the
+// gap of the previous one, so a whole session becomes a single slot. A real library produced a
+// cluster of 116 photos standing in for an entire evening.
+func TestClusterByTimeCapsBurstSpan(t *testing.T) {
+	base := time.Date(2020, 6, 1, 12, 0, 0, 0, time.UTC)
+	var assets []immich.Asset
+	for i := range 120 { // two hours of shooting, one frame a minute
+		assets = append(assets, at(base.Add(time.Duration(i)*time.Minute)))
+	}
+
+	unbounded := ClusterByTime(assets, 2*time.Minute, 0)
+	if len(unbounded) != 1 {
+		t.Fatalf("expected chaining to swallow the whole session, got %d clusters", len(unbounded))
+	}
+
+	capped := ClusterByTime(assets, 2*time.Minute, 10*time.Minute)
+	if len(capped) < 10 {
+		t.Fatalf("expected the session to split into moments, got %d clusters", len(capped))
+	}
+	for _, c := range capped {
+		if span := c.End.Sub(c.Start); span > 10*time.Minute {
+			t.Fatalf("a burst ran %s, longer than the cap", span)
+		}
+	}
+}
+
 func TestClusterByTimeDisabled(t *testing.T) {
 	base := time.Date(2020, 6, 1, 12, 0, 0, 0, time.UTC)
 	assets := []immich.Asset{at(base), at(base.Add(time.Second)), at(base.Add(2 * time.Second))}
 
 	// A zero gap is how exempt albums behave: unreliable timestamps must not collapse into one slot.
-	if got := len(ClusterByTime(assets, 0)); got != 3 {
+	if got := len(ClusterByTime(assets, 0, 0)); got != 3 {
 		t.Fatalf("expected clustering to be disabled, got %d clusters", got)
 	}
 }
@@ -65,7 +91,7 @@ func TestRepresentativeVaries(t *testing.T) {
 	base := time.Date(2020, 6, 1, 12, 0, 0, 0, time.UTC)
 	c := ClusterByTime([]immich.Asset{
 		id(base, "a"), id(base.Add(time.Second), "b"), id(base.Add(2*time.Second), "c"),
-	}, time.Minute)[0]
+	}, time.Minute, 0)[0]
 
 	rng := rand.New(rand.NewPCG(1, 2))
 	seen := map[string]bool{}

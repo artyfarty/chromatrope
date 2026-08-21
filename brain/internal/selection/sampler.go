@@ -17,6 +17,10 @@ type Options struct {
 	// BurstGap is how close in time two photos must be to count as the same burst.
 	BurstGap time.Duration
 
+	// BurstMaxSpan caps how long a burst may run before it is split. Without it, chaining is
+	// unbounded and a continuous shooting session becomes one slot.
+	BurstMaxSpan time.Duration
+
 	// ExemptPattern names albums that bypass burst clustering entirely. It must default to empty:
 	// any real pattern describes one person's library and belongs in their config, never in code.
 	ExemptPattern *regexp.Regexp
@@ -135,7 +139,7 @@ func NewSampler(assets []immich.Asset, albums []immich.Album, opts Options, rng 
 			Key:        id,
 			Name:       name,
 			Kind:       immich.PoolAlbum,
-			Clusters:   ClusterByTime(members, gap),
+			Clusters:   ClusterByTime(members, gap, opts.BurstMaxSpan),
 			SpreadDays: al.SpreadDays,
 		})
 	}
@@ -145,7 +149,7 @@ func NewSampler(assets []immich.Asset, albums []immich.Album, opts Options, rng 
 			Key:        string(pool),
 			Name:       string(pool),
 			Kind:       pool,
-			Clusters:   ClusterByTime(members, opts.BurstGap),
+			Clusters:   ClusterByTime(members, opts.BurstGap, opts.BurstMaxSpan),
 			SpreadDays: spreadDays(members),
 		})
 	}
