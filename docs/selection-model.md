@@ -36,7 +36,23 @@ source label and the album-weighted sampling below.
 Assets within a configurable time gap of each other form a **cluster**, and a cluster occupies a
 single slideshow slot — one representative stands in for the burst.
 
-Two details that were learned the hard way:
+**Two limits besides the gap, both learned from real data.** Chaining on the gap alone is unbounded:
+during continuous shooting every frame sits within the gap of the previous one, so a whole session
+becomes one cluster. A burst is therefore closed once it has run longer than `burst_max_span` **or**
+collected `burst_max_photos` frames.
+
+The count limit is the one that does the work. The album that exposed this holds **158 photos inside
+8 minutes**, every one with its own timestamp — a party photographed continuously, not a camera
+burst. It fits inside any sane span limit and still swallows an evening into a single slot. Adding
+the span cap alone moved the reference library from 5 835 moments to 5 870; adding the count cap
+took it to **6 941** (3.15 photos per moment), and bounded the densest source at the cap.
+
+Time cannot tell "ten frames of one scene" from "ten minutes of a party". The criterion that could
+is **visual similarity**, and the library's embeddings can supply it — clustering on time and then
+splitting where the embedding distance jumps would be the honest version of this. The count cap is
+the cheap approximation.
+
+Two further details that were learned the hard way:
 
 - **Pick the representative at render time, not at fetch time.** Choosing once when the pool is built
   makes the same photo represent that burst forever; re-randomising among cluster members each time
