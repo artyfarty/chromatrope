@@ -1,0 +1,269 @@
+package selection
+
+import (
+	"math"
+	"math/rand/v2"
+	"regexp"
+	"sort"
+	"time"
+
+	"chromatrope/brain/internal/immich"
+)
+
+// Options are the knobs of the selection model. Defaults live in the config package; the zero
+// value here is deliberately inert rather than magic, so a caller that forgets to configure gets
+// obvious behaviour instead of subtly wrong behaviour.
+type Options struct {
+	// BurstGap is how close in time two photos must be to count as the same burst.
+	BurstGap time.Duration
+
+	// ExemptPattern names albums that bypass burst clustering entirely. It must default to empty:
+	// any real pattern describes one person's library and belongs in their config, never in code.
+	ExemptPattern *regexp.Regexp
+
+	// SizeExponent compresses bucket size into selection weight. 1 samples proportionally to
+	// content (large albums dominate); 0 samples every bucket equally (a five-photo album gets as
+	// much airtime as a five-hundred-photo one). The useful range is in between.
+	SizeExponent float64
+
+	// EventSpreadDays is the temporal spread below which a bucket reads as a single event rather
+	// than a curated collection. In the reference library the distribution is bimodal — days or
+	// years, little in between — so this threshold is not delicate.
+	EventSpreadDays int
+
+	// EventDamping is how much to additionally reduce an event's weight, from 0 (not at all) to 1
+	// (never shown). Clustering already collapses an event's bursts; this is the second, explicit
+	// half of the tension described in docs/selection-model.md.
+	EventDamping float64
+
+	// PoolWeights scales whole pools against each other. A missing entry means 1.
+	PoolWeights map[immich.Pool]float64
+
+	// AvoidRepeatWindow is how many recent picks to remember so the same burst does not come back
+	// immediately. This is a within-session courtesy; real cross-device history is the brain's
+	// persistent store.
+	AvoidRepeatWindow int
+}
+
+// A Bucket is something the sampler picks *from* before it picks a photo: usually an album, or one
+// of the standalone pools. Sampling a bucket first, and only then a photo inside it, is what stops
+// one large album from swamping the mix.
+type Bucket struct {
+	Key      string // album id, or the pool name for a virtual bucket
+	Name     string // display name, used for the on-screen source label
+	Kind     immich.Pool
+	Clusters []Cluster
+
+	// SpreadDays separates events from collections.
+	SpreadDays int
+	// Weight is the computed selection weight; exposed because the admin UI needs to explain it.
+	Weight float64
+}
+
+// Assets is how many assets the bucket holds before clustering.
+func (b Bucket) Assets() int {
+	n := 0
+	for _, c := range b.Clusters {
+		n += c.Size()
+	}
+	return n
+}
+
+// A Pick is one slot's worth of decision, carrying enough context for the client to label it and
+// for a human to understand why it happened.
+type Pick struct {
+	Asset       immich.Asset
+	Bucket      string
+	Kind        immich.Pool
+	ClusterSize int
+	Weight      float64
+}
+
+// Sampler draws slots from a set of buckets.
+type Sampler struct {
+	buckets []Bucket
+	total   float64
+	rng     *rand.Rand
+	opts    Options
+
+	recent    []string // cluster keys, most recent last
+	recentSet map[string]bool
+}
+
+// NewSampler builds the bucket set from a pool of assets and the album metadata behind them.
+func NewSampler(assets []immich.Asset, albums []immich.Album, opts Options, rng *rand.Rand) *Sampler {
+	byAlbum := map[string][]immich.Asset{}
+	byPool := map[immich.Pool][]immich.Asset{}
+
+	for _, a := range assets {
+		for _, id := range a.AlbumIDs {
+			byAlbum[id] = append(byAlbum[id], a)
+		}
+		for _, p := range a.Pools {
+			if p == immich.PoolAlbum {
+				continue // albums are bucketed individually, not as one lump
+			}
+			byPool[p] = append(byPool[p], a)
+		}
+	}
+
+	albumByID := make(map[string]immich.Album, len(albums))
+	for _, al := range albums {
+		albumByID[al.ID] = al
+	}
+
+	s := &Sampler{rng: rng, opts: opts, recentSet: map[string]bool{}}
+
+	for id, members := range byAlbum {
+		al := albumByID[id]
+		gap := opts.BurstGap
+		if opts.ExemptPattern != nil && al.Name != "" && opts.ExemptPattern.MatchString(al.Name) {
+			gap = 0 // exempt: unreliable timestamps, so never collapse this album
+		}
+		name := al.Name
+		if name == "" {
+			name = "album"
+		}
+		s.buckets = append(s.buckets, Bucket{
+			Key:        id,
+			Name:       name,
+			Kind:       immich.PoolAlbum,
+			Clusters:   ClusterByTime(members, gap),
+			SpreadDays: al.SpreadDays,
+		})
+	}
+
+	for pool, members := range byPool {
+		s.buckets = append(s.buckets, Bucket{
+			Key:        string(pool),
+			Name:       string(pool),
+			Kind:       pool,
+			Clusters:   ClusterByTime(members, opts.BurstGap),
+			SpreadDays: spreadDays(members),
+		})
+	}
+
+	// Deterministic order so a seeded run is reproducible — map iteration is not.
+	sort.Slice(s.buckets, func(i, j int) bool { return s.buckets[i].Key < s.buckets[j].Key })
+
+	for i := range s.buckets {
+		s.buckets[i].Weight = opts.weigh(s.buckets[i])
+		s.total += s.buckets[i].Weight
+	}
+	return s
+}
+
+// Buckets exposes the computed bucket set, so the admin UI can show what the sampler believes
+// about the library.
+func (s *Sampler) Buckets() []Bucket { return s.buckets }
+
+// Next draws one slot. It reports false only when there is nothing to show at all.
+func (s *Sampler) Next() (Pick, bool) {
+	if s.total <= 0 {
+		return Pick{}, false
+	}
+
+	// Rejection sampling: draw, and redraw if the burst was shown too recently. Bounded, because
+	// on a small library every candidate may legitimately be "recent" and the show must go on.
+	const attempts = 12
+	var pick Pick
+	for i := range attempts {
+		b, ci, ok := s.draw()
+		if !ok {
+			return Pick{}, false
+		}
+		cluster := b.Clusters[ci]
+		key := b.Key + "#" + cluster.Start.String()
+
+		pick = Pick{
+			Asset:       cluster.Representative(s.rng),
+			Bucket:      b.Name,
+			Kind:        b.Kind,
+			ClusterSize: cluster.Size(),
+			Weight:      b.Weight,
+		}
+		if i == attempts-1 || !s.recentSet[key] {
+			s.remember(key)
+			return pick, true
+		}
+	}
+	return pick, true
+}
+
+func (s *Sampler) draw() (Bucket, int, bool) {
+	r := s.rng.Float64() * s.total
+	for _, b := range s.buckets {
+		r -= b.Weight
+		if r > 0 || len(b.Clusters) == 0 {
+			continue
+		}
+		return b, s.rng.IntN(len(b.Clusters)), true
+	}
+	// Floating-point drift can leave r marginally positive after the last bucket; fall back to the
+	// last bucket that actually holds something.
+	for i := len(s.buckets) - 1; i >= 0; i-- {
+		if len(s.buckets[i].Clusters) > 0 {
+			return s.buckets[i], s.rng.IntN(len(s.buckets[i].Clusters)), true
+		}
+	}
+	return Bucket{}, 0, false
+}
+
+func (s *Sampler) remember(key string) {
+	if s.opts.AvoidRepeatWindow <= 0 {
+		return
+	}
+	s.recent = append(s.recent, key)
+	s.recentSet[key] = true
+	if len(s.recent) > s.opts.AvoidRepeatWindow {
+		drop := s.recent[0]
+		s.recent = s.recent[1:]
+		delete(s.recentSet, drop)
+	}
+}
+
+// weigh turns a bucket into a selection weight.
+//
+// Two effects compose. Clustering has already shrunk bursts, so a bucket's weight starts from how
+// many *distinct moments* it holds rather than how many frames. The exponent then compresses that,
+// and events are damped again explicitly.
+func (o Options) weigh(b Bucket) float64 {
+	moments := float64(len(b.Clusters))
+	if moments == 0 {
+		return 0
+	}
+
+	exp := o.SizeExponent
+	if exp <= 0 {
+		exp = 1
+	}
+	w := math.Pow(moments, exp)
+
+	if o.EventSpreadDays > 0 && b.SpreadDays <= o.EventSpreadDays {
+		w *= 1 - clamp(o.EventDamping, 0, 1)
+	}
+	if scale, ok := o.PoolWeights[b.Kind]; ok {
+		w *= scale
+	}
+	return w
+}
+
+func spreadDays(assets []immich.Asset) int {
+	if len(assets) == 0 {
+		return 0
+	}
+	min, max := assets[0].TakenAt, assets[0].TakenAt
+	for _, a := range assets[1:] {
+		if a.TakenAt.Before(min) {
+			min = a.TakenAt
+		}
+		if a.TakenAt.After(max) {
+			max = a.TakenAt
+		}
+	}
+	return int(max.Sub(min).Hours() / 24)
+}
+
+func clamp(v, lo, hi float64) float64 {
+	return math.Min(math.Max(v, lo), hi)
+}

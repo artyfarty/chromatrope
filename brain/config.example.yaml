@@ -31,3 +31,33 @@ immich:
   api:
     base_url: http://<immich-host>:2283
     api_key: <api-key>
+
+# What gets shown. See docs/selection-model.md for why each knob exists; the values below are the
+# defaults, so the whole section can be omitted.
+selection:
+  # Photos closer together than this count as one burst and share a single slot.
+  burst_gap: 2m
+
+  # Albums whose names match this regex skip burst clustering — for material whose capture
+  # timestamps are unreliable, such as bulk-digitised film, where clustering would collapse a whole
+  # album into one slot. Keep it empty here: a real pattern describes one person's library.
+  exempt_album_pattern: ""
+
+  # How album size turns into airtime. 1 is proportional (large albums dominate), 0 gives every
+  # album equal airtime regardless of size. 0.5 means a ten-times-larger album gets about three
+  # times the airtime.
+  size_exponent: 0.5
+
+  # An album whose photos span fewer than this many days reads as a single event rather than a
+  # curated collection, and gets damped by the factor below.
+  event_spread_days: 30
+  event_damping: 0.3
+
+  # How many recent bursts to remember so the same moment does not come back immediately.
+  avoid_repeat_window: 50
+
+  # Relative airtime of the standalone pools against albums.
+  pools:
+    favorite: 1.0
+    rated: 1.0
+    recent: 1.0

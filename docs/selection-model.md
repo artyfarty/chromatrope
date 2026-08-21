@@ -82,6 +82,43 @@ For scale: ~42 k images, 19 868 of them in at least one album across 323 albums,
 The whole pool with attribution assembles in 232 ms, so the sampler can afford to reconsider the
 entire library rather than working from a cached shortlist.
 
+## How it is implemented
+
+The sampler works on **buckets**: every album is one, and each standalone pool (favourites, rated,
+recent) is a virtual one, so "sample across pools" and "sample across albums" are the same
+operation. A draw picks a bucket by weight, then a burst inside it uniformly, then a member of that
+burst.
+
+The weight of a bucket is
+
+```
+weight = moments ^ size_exponent          # moments, not assets — see below
+       × (1 − event_damping) if spread ≤ event_spread_days
+       × pool_weight[kind]
+```
+
+Three deliberate choices are buried in that line:
+
+- **Weighting counts moments, not assets.** Clustering has already collapsed bursts, so a 200-frame
+  afternoon that produced 20 distinct moments competes as a 20, not a 200. This makes clustering do
+  double duty: it saves slots *and* it corrects the sampling weight, which is why the explicit event
+  damping can be gentle rather than aggressive.
+- **The exponent compresses what is left.** At `0.5`, a bucket ten times larger draws about three
+  times as often instead of ten times. Proportional sampling (`1.0`) is exactly the failure mode
+  this model exists to prevent; equal weighting (`0`) is the opposite failure, where a five-photo
+  album interrupts as often as a decade-long collection.
+- **The representative is drawn per slot**, never stored — so the same burst shows a different frame
+  next time it comes up.
+
+Repeat avoidance is rejection sampling against a window of recently used bursts, bounded to a dozen
+attempts: on a small library every candidate may legitimately be recent, and the slideshow must
+still produce a slot.
+
+Measured on the reference library (~21.8 k assets in 326 buckets): burst clustering collapses them
+into **5 835 distinct moments**, and with the defaults above no bucket exceeds **2.6 %** of the
+draw — including the largest album in the library, a 1 378-photo trip, which lands at 1.5 % because
+it reads as an event. A 24-slot draw produced 23 distinct sources spanning 2007 to 2026.
+
 ## Things the database makes possible that the API did not
 
 Immich stores CLIP embeddings for its smart search. With the brain co-located (see

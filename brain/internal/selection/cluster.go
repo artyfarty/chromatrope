@@ -1,0 +1,80 @@
+// Package selection decides what appears in the next slot.
+//
+// This is the part of the project that carries over from the predecessor AerialViews fork, where
+// it was developed against a real library. The specification, including why each mechanism exists,
+// is docs/selection-model.md — read it before changing the arithmetic here.
+package selection
+
+import (
+	"math/rand/v2"
+	"sort"
+	"time"
+
+	"chromatrope/brain/internal/immich"
+)
+
+// A Cluster is a burst: photos taken close enough together in time that they show essentially the
+// same scene. A cluster occupies one slideshow slot, so six frames of the same moment cost one
+// slot rather than six.
+type Cluster struct {
+	Members    []immich.Asset // sorted by capture time
+	Start, End time.Time
+}
+
+// Size is how many assets the cluster collapsed.
+func (c Cluster) Size() int { return len(c.Members) }
+
+// Representative picks which member stands in for the cluster.
+//
+// This is called at slot-render time rather than when the pool is built, and that is the whole
+// point: choosing once at fetch time freezes one photo as the face of that burst forever, which
+// makes a large library feel much smaller than it is.
+func (c Cluster) Representative(rng *rand.Rand) immich.Asset {
+	if len(c.Members) == 1 {
+		return c.Members[0]
+	}
+	return c.Members[rng.IntN(len(c.Members))]
+}
+
+// ClusterByTime groups assets into bursts separated by more than gap.
+//
+// A zero or negative gap disables clustering — every asset becomes its own cluster. That is also
+// the behaviour for albums matching the exempt pattern (see docs/selection-model.md): bulk-digitised
+// material carries identical or meaningless capture timestamps, and clustering would collapse a
+// whole album into a single slot.
+func ClusterByTime(assets []immich.Asset, gap time.Duration) []Cluster {
+	if len(assets) == 0 {
+		return nil
+	}
+
+	sorted := make([]immich.Asset, len(assets))
+	copy(sorted, assets)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].TakenAt.Before(sorted[j].TakenAt) })
+
+	if gap <= 0 {
+		clusters := make([]Cluster, 0, len(sorted))
+		for _, a := range sorted {
+			clusters = append(clusters, Cluster{
+				Members: []immich.Asset{a},
+				Start:   a.TakenAt,
+				End:     a.TakenAt,
+			})
+		}
+		return clusters
+	}
+
+	var (
+		clusters []Cluster
+		current  = Cluster{Members: []immich.Asset{sorted[0]}, Start: sorted[0].TakenAt, End: sorted[0].TakenAt}
+	)
+	for _, a := range sorted[1:] {
+		if a.TakenAt.Sub(current.End) <= gap {
+			current.Members = append(current.Members, a)
+			current.End = a.TakenAt
+			continue
+		}
+		clusters = append(clusters, current)
+		current = Cluster{Members: []immich.Asset{a}, Start: a.TakenAt, End: a.TakenAt}
+	}
+	return append(clusters, current)
+}

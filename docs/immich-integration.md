@@ -9,7 +9,29 @@ Everything here was verified against Immich **3.x**.
 ## Database path (primary, read-only)
 
 **Access.** A dedicated read-only role, never Immich's own database user. The brain must never write
-to Immich's schema; all of our state lives in our own store.
+to Immich's schema; all of our state lives in our own store. The exact grants are in
+`brain/config.example.yaml`; two of them are not obvious and both were learned the hard way:
+
+- **On PostgreSQL 14 and older, `GRANT SELECT` alone does not produce a read-only role.** The
+  `public` schema grants `CREATE` to `PUBLIC` by default (fixed in PG 15), so a freshly created
+  role can still create objects in Immich's own schema. Close it with
+  `REVOKE CREATE ON SCHEMA public FROM PUBLIC` and verify with
+  `has_schema_privilege('<role>','public','CREATE') = false` rather than by attempting a write.
+- **`ALTER DEFAULT PRIVILEGES … GRANT SELECT ON TABLES` is what survives Immich upgrades.** Without
+  it, every migration that adds a table leaves the brain without access to it — and the failure
+  surfaces later, on production, as missing data rather than as an error.
+
+**Effect on Immich itself: none.** Immich connects as a superuser, which bypasses privilege checks
+entirely, and the schema owner keeps its own `CREATE` — the revoke only removes the implicit grant
+to unnamed roles. Three situations would change that, all of them under the operator's control:
+
+1. switching Immich to a **non-superuser, non-owner** role that relied on `PUBLIC`'s default
+   `CREATE` — its migrations would then fail until it is granted `CREATE` or made schema owner;
+2. a future Immich version creating objects **in a new schema** — the default privileges do not
+   reach there, and the brain's schema guard (which inspects `public`) would report missing tables
+   rather than silently serving nothing;
+3. **restoring the database from a dump taken before this setup** — the old ACL returns and the role
+   disappears, so the grants have to be reapplied.
 
 **Confinement.** All knowledge of Immich's table and column names lives in a single schema-mapping
 package. Selection logic consumes our own domain types, so a schema change is a localised repair and

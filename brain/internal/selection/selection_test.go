@@ -1,0 +1,204 @@
+package selection
+
+import (
+	"math/rand/v2"
+	"regexp"
+	"testing"
+	"time"
+
+	"chromatrope/brain/internal/immich"
+)
+
+func TestClusterByTimeCollapsesBursts(t *testing.T) {
+	base := time.Date(2020, 6, 1, 12, 0, 0, 0, time.UTC)
+	assets := []immich.Asset{
+		at(base),                       // burst one
+		at(base.Add(3 * time.Second)),  //
+		at(base.Add(6 * time.Second)),  //
+		at(base.Add(30 * time.Minute)), // burst two, far enough away
+		at(base.Add(31 * time.Minute)), //
+	}
+
+	clusters := ClusterByTime(assets, 2*time.Minute)
+
+	if len(clusters) != 2 {
+		t.Fatalf("expected 2 bursts, got %d", len(clusters))
+	}
+	if clusters[0].Size() != 3 || clusters[1].Size() != 2 {
+		t.Fatalf("expected bursts of 3 and 2, got %d and %d", clusters[0].Size(), clusters[1].Size())
+	}
+}
+
+// A burst is a chain: each photo close to the previous one, even when the first and last are far
+// apart. Comparing against the cluster's start instead of its running end would split a long
+// continuous sequence into arbitrary pieces.
+func TestClusterByTimeFollowsChains(t *testing.T) {
+	base := time.Date(2020, 6, 1, 12, 0, 0, 0, time.UTC)
+	var assets []immich.Asset
+	for i := range 20 {
+		assets = append(assets, at(base.Add(time.Duration(i)*time.Minute)))
+	}
+
+	clusters := ClusterByTime(assets, 90*time.Second)
+
+	if len(clusters) != 1 {
+		t.Fatalf("expected one chained burst, got %d clusters", len(clusters))
+	}
+	if got := clusters[0].End.Sub(clusters[0].Start); got != 19*time.Minute {
+		t.Fatalf("expected the burst to span 19m, got %s", got)
+	}
+}
+
+func TestClusterByTimeDisabled(t *testing.T) {
+	base := time.Date(2020, 6, 1, 12, 0, 0, 0, time.UTC)
+	assets := []immich.Asset{at(base), at(base.Add(time.Second)), at(base.Add(2 * time.Second))}
+
+	// A zero gap is how exempt albums behave: unreliable timestamps must not collapse into one slot.
+	if got := len(ClusterByTime(assets, 0)); got != 3 {
+		t.Fatalf("expected clustering to be disabled, got %d clusters", got)
+	}
+}
+
+// The whole point of picking the representative late: the same burst must be able to show a
+// different member the next time it comes up.
+func TestRepresentativeVaries(t *testing.T) {
+	base := time.Date(2020, 6, 1, 12, 0, 0, 0, time.UTC)
+	c := ClusterByTime([]immich.Asset{
+		id(base, "a"), id(base.Add(time.Second), "b"), id(base.Add(2*time.Second), "c"),
+	}, time.Minute)[0]
+
+	rng := rand.New(rand.NewPCG(1, 2))
+	seen := map[string]bool{}
+	for range 50 {
+		seen[c.Representative(rng).ID] = true
+	}
+	if len(seen) < 2 {
+		t.Fatalf("expected the representative to vary between renders, only saw %v", seen)
+	}
+}
+
+// The failure mode this whole model exists to prevent: one large album swamping the mix.
+func TestLargeBucketDoesNotSwampSmallOne(t *testing.T) {
+	big := album("big", 400, 3000)
+	small := album("small", 8, 3000)
+
+	s := NewSampler(append(big.assets, small.assets...),
+		[]immich.Album{big.meta, small.meta},
+		Options{BurstGap: time.Minute, SizeExponent: 0.5, EventSpreadDays: 30, EventDamping: 0.3},
+		rand.New(rand.NewPCG(7, 11)))
+
+	counts := map[string]int{}
+	for range 2000 {
+		pick, ok := s.Next()
+		if !ok {
+			t.Fatal("sampler ran dry")
+		}
+		counts[pick.Bucket]++
+	}
+
+	share := float64(counts["small"]) / 2000
+	// Proportional sampling would give the small album 2%. The square-root exponent should lift it
+	// to roughly 12%, and it must certainly stay well clear of being starved.
+	if share < 0.05 {
+		t.Errorf("small album starved: got %.1f%% of slots", share*100)
+	}
+	if share > 0.5 {
+		t.Errorf("small album over-represented: got %.1f%% of slots", share*100)
+	}
+}
+
+// Events are damped relative to collections of the same size, because their photos are all of one
+// occasion while a collection of the same count spans many.
+func TestEventsAreDampedRelativeToCollections(t *testing.T) {
+	event := album("event", 60, 3)       // one weekend
+	collection := album("coll", 60, 900) // years
+	opts := Options{
+		BurstGap:     time.Nanosecond, // keep every asset its own moment so only spread differs
+		SizeExponent: 1, EventSpreadDays: 30, EventDamping: 0.5,
+	}
+
+	s := NewSampler(append(event.assets, collection.assets...),
+		[]immich.Album{event.meta, collection.meta}, opts, rand.New(rand.NewPCG(3, 5)))
+
+	weights := map[string]float64{}
+	for _, b := range s.Buckets() {
+		weights[b.Name] = b.Weight
+	}
+	if weights["event"] >= weights["coll"] {
+		t.Fatalf("expected the event to be damped below the collection, got %v vs %v",
+			weights["event"], weights["coll"])
+	}
+	if got := weights["coll"] / weights["event"]; got < 1.9 || got > 2.1 {
+		t.Errorf("expected damping of 0.5 to halve the event's weight, ratio was %.2f", got)
+	}
+}
+
+func TestExemptPatternDisablesClustering(t *testing.T) {
+	scans := album("Film scans", 12, 0) // every asset shares one timestamp, as bulk scans do
+	opts := Options{
+		BurstGap:      time.Hour,
+		ExemptPattern: regexp.MustCompile(`(?i)film`),
+		SizeExponent:  1,
+	}
+
+	s := NewSampler(scans.assets, []immich.Album{scans.meta}, opts, rand.New(rand.NewPCG(1, 1)))
+
+	b := s.Buckets()[0]
+	if len(b.Clusters) != 12 {
+		t.Fatalf("an exempt album must not collapse: expected 12 moments, got %d", len(b.Clusters))
+	}
+}
+
+func TestAvoidsImmediateRepeats(t *testing.T) {
+	a := album("a", 40, 400)
+	s := NewSampler(a.assets, []immich.Album{a.meta},
+		Options{BurstGap: time.Nanosecond, SizeExponent: 1, AvoidRepeatWindow: 20},
+		rand.New(rand.NewPCG(9, 4)))
+
+	var last string
+	repeats := 0
+	for range 200 {
+		pick, _ := s.Next()
+		if pick.Asset.ID == last {
+			repeats++
+		}
+		last = pick.Asset.ID
+	}
+	if repeats > 0 {
+		t.Errorf("expected no back-to-back repeats within the window, got %d", repeats)
+	}
+}
+
+// helpers
+
+func at(t time.Time) immich.Asset { return immich.Asset{ID: t.String(), TakenAt: t} }
+
+func id(t time.Time, name string) immich.Asset { return immich.Asset{ID: name, TakenAt: t} }
+
+type testAlbum struct {
+	meta   immich.Album
+	assets []immich.Asset
+}
+
+// album builds a synthetic album of n assets spread evenly over the given number of days.
+func album(name string, n, spreadDays int) testAlbum {
+	base := time.Date(2015, 1, 1, 9, 0, 0, 0, time.UTC)
+	step := time.Duration(0)
+	if n > 1 && spreadDays > 0 {
+		step = time.Duration(spreadDays) * 24 * time.Hour / time.Duration(n-1)
+	}
+
+	assets := make([]immich.Asset, 0, n)
+	for i := range n {
+		assets = append(assets, immich.Asset{
+			ID:       name + "-" + time.Duration(i).String(),
+			TakenAt:  base.Add(time.Duration(i) * step),
+			AlbumIDs: []string{name},
+			Pools:    []immich.Pool{immich.PoolAlbum},
+		})
+	}
+	return testAlbum{
+		meta:   immich.Album{ID: name, Name: name, Assets: n, SpreadDays: spreadDays},
+		assets: assets,
+	}
+}
