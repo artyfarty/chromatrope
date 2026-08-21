@@ -49,6 +49,10 @@
 	.label-row span:last-child { color: var(--accent); font-variant-numeric: tabular-nums; }
 	.hint { color: var(--ink-dim); font-size: 12px; margin-top: 2px; }
 	input[type=range] { width: 100%; accent-color: var(--accent); }
+	select {
+		width: 100%; padding: 6px 8px; background: var(--panel-2); color: var(--ink);
+		border: 1px solid var(--line); border-radius: 5px; font: inherit;
+	}
 	input[type=text], input[type=number] {
 		width: 100%; padding: 6px 8px; background: var(--panel-2); color: var(--ink);
 		border: 1px solid var(--line); border-radius: 5px; font: inherit;
@@ -233,6 +237,32 @@
 			</label>
 		</section>
 
+		<section>
+			<h2>Frame</h2>
+			<label>
+				<div class="label-row"><span>Slot length</span><span id="dwell-v"></span></div>
+				<input type="range" id="dwell" min="5" max="180" step="5">
+			</label>
+			<label>
+				<div class="label-row"><span>Fill the screen</span></div>
+				<select id="fit">
+					<option value="auto">Auto — fill unless the crop is extreme</option>
+					<option value="fill">Always fill and pan</option>
+					<option value="fit">Never crop, use a backdrop</option>
+				</select>
+				<div class="hint">Filling means panning: a portrait is revealed top to bottom.</div>
+			</label>
+			<label>
+				<div class="label-row"><span>Extra drift</span><span id="motion_amount-v"></span></div>
+				<input type="range" id="motion_amount" min="0" max="0.3" step="0.01">
+				<div class="hint">Movement for photos already the shape of the screen.</div>
+			</label>
+			<label class="check">
+				<input type="checkbox" id="face_bias">
+				<span>End the pan on the face</span>
+			</label>
+		</section>
+
 		<div class="actions">
 			<button id="frame-start">▶ Frame preview</button>
 			<button id="save">Save settings</button>
@@ -395,6 +425,29 @@ function writeSettings(s) {
 function syncLabel(k) {
 	const el = $(k.id + '-v');
 	if (el) el.textContent = knobValue(k).label;
+}
+
+const FRAME_KNOBS = [
+	{ id: 'dwell', kind: 'seconds' },
+	{ id: 'motion_amount', kind: 'float' },
+];
+
+function writeFrame(f) {
+	state.frame = f;
+	$('dwell').value = parseDuration(f.dwell);
+	$('motion_amount').value = f.motion_amount;
+	$('fit').value = f.fit || 'auto';
+	$('face_bias').checked = f.face_bias !== false;
+	FRAME_KNOBS.forEach(syncLabel);
+}
+
+function readFrame() {
+	const f = structuredClone(state.frame);
+	f.dwell = Math.round(parseFloat($('dwell').value)) + 's';
+	f.motion_amount = parseFloat($('motion_amount').value);
+	f.fit = $('fit').value;
+	f.face_bias = $('face_bias').checked;
+	return f;
 }
 
 async function loadStatus() {
@@ -600,6 +653,11 @@ async function save() {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(readSettings()),
 		}));
+		writeFrame(await api('/api/frame', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(readFrame()),
+		}));
 		state.albumSelection = null; // re-derive from what the server actually stored
 		await loadStatus();
 		await render();
@@ -610,7 +668,7 @@ async function save() {
 	}
 }
 
-for (const k of KNOBS) $(k.id).addEventListener('input', () => syncLabel(k));
+for (const k of KNOBS.concat(FRAME_KNOBS)) $(k.id).addEventListener('input', () => syncLabel(k));
 $('save').addEventListener('click', save);
 $('refresh').addEventListener('click', async () => {
 	$('refresh').disabled = true;
@@ -640,7 +698,8 @@ const frame = {
 async function frameStart() {
 	const plan = await api('/api/plan?n=40');
 	frame.slots = plan.slots;
-	frame.settings = plan.frame;
+	// Use the controls as they stand, so the preview reflects an unsaved experiment.
+	frame.settings = { ...plan.frame, ...(state.frame ? readFrame() : {}) };
 	frame.i = -1;
 	frame.on = true;
 	frame.paused = false;
@@ -680,29 +739,81 @@ function frameRender(slot) {
 	frame.layer ^= 1;
 
 	const url = slot.media.preview;
+	const move = planMotion(slot, f);
+
 	el.innerHTML = `
-		${f.backdrop === 'blur' ? `<div class="backdrop" style="background-image:url('${url}')"></div>` : ''}
+		${f.backdrop === 'blur' && !move.fills ? `<div class="backdrop" style="background-image:url('${url}')"></div>` : ''}
 		<img class="photo" src="${url}" alt="">`;
 
-	// Ken Burns: start slightly zoomed and drift. Portraits drift vertically — a tall image on a
-	// wide screen has nowhere else to go, and that is the whole reason the pan exists.
 	const img = el.querySelector('.photo');
-	if (f.motion === 'kenburns') {
-		const amount = f.motion_amount || 0.08;
-		const dir = slot.portrait ? [0, 1] : [Math.random() < 0.5 ? -1 : 1, 0];
-		const travel = amount * 100 * 0.5;
-		img.style.transition = 'none';
-		img.style.transform = `scale(${1 + amount}) translate(${-dir[0] * travel}%, ${-dir[1] * travel}%)`;
-		requestAnimationFrame(() => {
-			img.style.transition = `transform ${parseDuration(f.dwell) + parseDuration(f.transition_time)}s linear`;
-			img.style.transform = `scale(${1 + amount}) translate(${dir[0] * travel}%, ${dir[1] * travel}%)`;
-		});
-	}
+	img.style.transition = 'none';
+	img.style.transform = move.from;
+	// Force the starting transform to be committed before the animated one replaces it, otherwise
+	// the browser collapses both into a single style change and nothing moves.
+	void img.offsetWidth;
+	img.style.transition = `transform ${move.seconds}s linear`;
+	img.style.transform = move.to;
 
 	el.classList.add('show');
 	other.classList.remove('show');
 	frameChrome(slot);
 }
+
+// The motion is the product, not decoration: a portrait on a landscape screen can only be seen
+// large by being revealed over time.
+//
+// The photo is laid out with object-fit: contain, so it starts fitted whole. Scaling by coverScale
+// makes it exactly fill the screen, and everything beyond 1 is overflow to travel through. Panning
+// therefore goes along whichever axis overflows — vertical for a portrait, horizontal for a 4:3 on
+// a 16:9 screen — and its range is the overflow itself rather than an arbitrary percentage.
+function planMotion(slot, f) {
+	const seconds = parseDuration(f.dwell) + parseDuration(f.transition_time);
+	const still = { from: 'none', to: 'none', seconds, fills: false };
+	if (!slot.width || !slot.height) return still;
+
+	const frameAspect = window.innerWidth / window.innerHeight;
+	const imgAspect = slot.width / slot.height;
+	const coverScale = imgAspect > frameAspect ? imgAspect / frameAspect : frameAspect / imgAspect;
+
+	const wantsFill = f.fit === 'fill' || (f.fit === 'auto' && coverScale <= (f.fill_max_scale || 3));
+	// A little beyond cover, so that a photo whose shape already matches the screen still has
+	// somewhere to drift. Without it, 16:9 content would sit perfectly still.
+	const extra = f.motion === 'kenburns' ? (f.motion_amount || 0.08) : 0;
+	const scale = wantsFill ? coverScale + extra : 1 + extra;
+
+	if (f.motion !== 'kenburns' || scale <= 1.001) {
+		return { from: `scale(${scale})`, to: `scale(${scale})`, seconds, fills: wantsFill };
+	}
+
+	// translate() percentages are relative to the element box, which is the whole screen, and the
+	// leading translate is applied after the scale — so half the overflow each way traverses it.
+	const travel = (scale - 1) * 50;
+	const vertical = imgAspect < frameAspect;
+
+	let a = -travel, b = travel;
+	if (Math.random() < 0.5) [a, b] = [b, a]; // no fixed direction; the same photo should vary
+
+	// Face bias: end the move on the subject instead of at an arbitrary edge. The face position is
+	// a fraction of the photo, and the visible window is 1/scale of it, so the offset that centres
+	// the face is the distance from the middle, scaled into element percent.
+	if (f.face_bias && slot.faces && slot.faces.length) {
+		const biggest = slot.faces.reduce((m, x) => (x.area > m.area ? x : m));
+		const centre = vertical ? biggest.y + biggest.h / 2 : biggest.x + biggest.w / 2;
+		const target = clamp((0.5 - centre) * scale * 100, -travel, travel);
+		b = target;
+		a = Math.abs(target - travel) > Math.abs(target + travel) ? travel : -travel;
+	}
+
+	const axis = (v) => (vertical ? `translate(0, ${v}%)` : `translate(${v}%, 0)`);
+	return {
+		from: `${axis(a)} scale(${scale})`,
+		to: `${axis(b)} scale(${scale})`,
+		seconds,
+		fills: wantsFill,
+	};
+}
+
+function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi); }
 
 function frameChrome(slot) {
 	const f = frame.settings;
@@ -766,6 +877,7 @@ document.addEventListener('keydown', (e) => {
 (async function start() {
 	try {
 		writeSettings(await api('/api/settings'));
+		writeFrame(await api('/api/frame'));
 		await loadStatus();
 		await render();
 	} catch (err) {

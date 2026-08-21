@@ -19,6 +19,24 @@ type Frame struct {
 	// MotionAmount is how far it travels, as a fraction of the image.
 	MotionAmount float64 `yaml:"motion_amount" json:"motion_amount"`
 
+	// Fit decides between filling the screen and showing the whole photo at once:
+	//
+	//   "fill" — scale until the screen is covered and pan across what does not fit. A portrait on
+	//            a landscape screen is revealed top to bottom, which is the only way it can be seen
+	//            large; a 4:3 on a 16:9 screen drifts sideways.
+	//   "fit"  — show the whole photo inside a backdrop, never cropping.
+	//   "auto" — fill, unless doing so would demand an extreme scale (see FillMaxScale).
+	Fit string `yaml:"fit" json:"fit"`
+	// FillMaxScale caps how far "auto" will zoom to cover. A 3:4 portrait needs about 2.4× on a
+	// 16:9 screen, which is exactly the case worth panning; a panorama can need far more, and past
+	// some point the audience is looking at a moving detail rather than a photograph.
+	FillMaxScale float64 `yaml:"fill_max_scale" json:"fill_max_scale"`
+
+	// FaceBias aims the pan at the subject: it ends on the detected face rather than at an
+	// arbitrary edge. Portraits without a face simply pan the full range — the majority of them, so
+	// this is a refinement rather than a requirement.
+	FaceBias bool `yaml:"face_bias" json:"face_bias"`
+
 	// Backdrop fills the space a photo does not cover: "blur" enlarges and blurs the photo itself,
 	// "black" leaves it empty.
 	Backdrop string `yaml:"backdrop" json:"backdrop"`
@@ -56,6 +74,9 @@ func FrameDefaults() Frame {
 		TransitionTime: Duration(1500 * time.Millisecond),
 		Motion:         "kenburns",
 		MotionAmount:   0.08,
+		Fit:            "auto",
+		FillMaxScale:   3,
+		FaceBias:       true,
 		Backdrop:       "blur",
 		ShowSource:     true,
 		ShowDate:       true,
@@ -86,5 +107,13 @@ func (f *Frame) Normalise() {
 	}
 	if f.Backdrop != "black" {
 		f.Backdrop = "blur"
+	}
+	switch f.Fit {
+	case "fill", "fit", "auto":
+	default:
+		f.Fit = "auto"
+	}
+	if f.FillMaxScale < 1 {
+		f.FillMaxScale = 3
 	}
 }
