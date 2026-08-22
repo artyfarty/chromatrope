@@ -123,8 +123,9 @@
 	   client will consume, so tuning the look here means tuning it there. */
 	#frame { position: fixed; inset: 0; background: #000; z-index: 100; display: none; }
 	#frame.on { display: block; }
-	#frame .layer { position: absolute; inset: 0; opacity: 0; transition: opacity var(--fade, 1.5s) ease-in-out; }
-	#frame .layer.show { opacity: 1; }
+	#frame .layer { position: absolute; inset: 0; opacity: 0; transition: opacity var(--fade, 1.5s) ease-in-out;
+	                visibility: hidden; }
+	#frame .layer.show { opacity: 1; visibility: visible; }
 	#frame .backdrop { position: absolute; inset: 0; background-size: cover; background-position: center;
 	                   filter: blur(48px) brightness(.45); transform: scale(1.15); }
 	#frame .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
@@ -980,6 +981,14 @@ function frameRender(slot) {
 
 	el.classList.add('show');
 	other.classList.remove('show');
+	// Retire the outgoing layer once the fade is over. Left in place it is an invisible full-screen
+	// texture the compositor still carries, and on a television that is a third of the frame budget
+	// spent on a photograph nobody can see.
+	clearTimeout(frame.retire);
+	frame.retire = setTimeout(() => {
+		if (!other.classList.contains('show')) other.innerHTML = '';
+	}, parseDuration(f.transition_time) * 1000 + 100);
+
 	frameChrome(slot);
 }
 
