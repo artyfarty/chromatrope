@@ -129,7 +129,12 @@
 	#frame .backdrop { position: absolute; inset: 0; background-size: cover; background-position: center;
 	                   filter: blur(48px) brightness(.45); transform: scale(1.15); }
 	#frame .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
-	                will-change: transform; }
+	                will-change: transform; opacity: 0; transition: opacity .45s ease-out; }
+	#frame .photo.ready { opacity: 1; }
+	/* Stands in until the full-size photograph arrives: the same picture at thumbnail size, blurred
+	   so its lack of detail reads as depth of field rather than as a failure. */
+	#frame .stand-in { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+	                   filter: blur(14px); transform: scale(1.03); }
 	/* Burn-in protection: the caption and the widgets wander a few pixels around a closed path, far
 	   too slowly to notice. It rides on #frame-chrome rather than on the elements themselves, which
 	   are rebuilt every slot — an animation restarted every forty-five seconds would never leave the
@@ -143,19 +148,40 @@
 		75%  { transform: translate(0, calc(var(--drift) * -1)); }
 		100% { transform: translate(var(--drift), 0); }
 	}
-	#frame .caption { position: absolute; left: 3.5vw; bottom: 3.5vh; text-shadow: 0 2px 12px rgba(0,0,0,.9); }
-	#frame .caption .src { font-size: 2.1vh; font-weight: 600; letter-spacing: .01em; }
-	#frame .caption .sub { font-size: 1.6vh; opacity: .78; margin-top: .3vh; }
-	#frame .widget { position: absolute; text-shadow: 0 2px 12px rgba(0,0,0,.9); font-variant-numeric: tabular-nums; }
+	#frame .widget { position: absolute; text-shadow: 0 2px 12px rgba(0,0,0,.9);
+	                 font-variant-numeric: tabular-nums; --w-scale: 1; }
+	#frame .widget .src { font-size: calc(2.1vh * var(--w-scale)); font-weight: 600; letter-spacing: .01em; }
+	#frame .widget .sub { font-size: calc(1.6vh * var(--w-scale)); opacity: .78; margin-top: .3vh; }
+	#frame .widget .panel { max-width: calc(22vw * var(--w-scale)); border-radius: 6px; opacity: .9; display: block; }
+	#frame .widget .value.pending { opacity: .35; }
 	#frame .widget.top-left { top: 3.5vh; left: 3.5vw; }
 	#frame .widget.top-right { top: 3.5vh; right: 3.5vw; text-align: right; }
+	#frame .widget.bottom-left { bottom: 3.5vh; left: 3.5vw; }
 	#frame .widget.bottom-right { bottom: 3.5vh; right: 3.5vw; text-align: right; }
-	#frame .widget .value { font-size: 4.2vh; font-weight: 300; line-height: 1; }
-	#frame .widget .label { font-size: 1.5vh; opacity: .7; }
+	#frame .widget .value { font-size: calc(4.2vh * var(--w-scale)); font-weight: 300; line-height: 1; }
+	#frame .widget .value.date { font-size: calc(2.4vh * var(--w-scale)); font-weight: 400; }
+	#frame .widget .label { font-size: calc(1.5vh * var(--w-scale)); opacity: .7; }
 	#frame .hud { position: absolute; top: 3.5vh; left: 50%; transform: translateX(-50%);
 	              font-size: 1.5vh; opacity: 0; transition: opacity .3s; background: rgba(0,0,0,.6);
 	              padding: .6vh 1.4vw; border-radius: 999px; }
 	#frame:hover .hud, #frame.paused .hud { opacity: .85; }
+
+	/* Overlay layout: the screen's four corners, laid out as the screen's four corners. Choosing
+	   where a clock goes from a list of coordinates would be needlessly abstract. */
+	.corners { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 900px;
+	           aspect-ratio: 16 / 9; }
+	.corner { border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+	          padding: 14px; display: flex; flex-direction: column; gap: 9px; }
+	.corner h3 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .1em;
+	             color: var(--ink-dim); font-weight: 600; }
+	.corner.bottom-left, .corner.bottom-right { justify-content: flex-end; }
+	.corner.top-right, .corner.bottom-right { text-align: right; }
+	.corner.top-right select, .corner.top-right input,
+	.corner.bottom-right select, .corner.bottom-right input { text-align: right; }
+	.corner .row { display: flex; align-items: center; gap: 8px; justify-content: inherit; }
+	.corner .row span { font-size: 12px; color: var(--ink-dim); white-space: nowrap; }
+	.corner .opts { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--ink-dim); }
+	.corner .opts label { display: flex; align-items: center; gap: 5px; margin: 0; }
 
 	/* Album picker: covers, because a person recognises an album by its picture long before its
 	   name — and Immich shows them the same way. */
@@ -358,6 +384,7 @@
 		<div class="tabs">
 			<button data-tab="plan" class="on">Preview</button>
 			<button data-tab="albums">Albums</button>
+			<button data-tab="overlay">Overlay</button>
 			<button data-tab="buckets">Weights</button>
 		</div>
 		<div id="notices"></div>
@@ -541,6 +568,12 @@ function readFrame() {
 	f.face_bias = $('face_bias').value;
 	f.face_bias_window = parseFloat($('face_bias_window').value);
 	f.overlay_drift = $('overlay_drift').checked;
+	// The overlay tab edits state.frame directly, so its widgets and caption flags are already
+	// here — read them back rather than from controls that may not be on screen.
+	f.widgets = state.frame.widgets;
+	f.show_source = state.frame.show_source;
+	f.show_date = state.frame.show_date;
+	f.show_place = state.frame.show_place;
 	f.drift_amplitude = parseFloat($('drift_amplitude').value);
 	return f;
 }
@@ -725,6 +758,120 @@ async function showAlbums() {
 	});
 }
 
+// The overlay layout, arranged as the screen is: four corners, each holding at most one widget.
+// Two things in one corner would simply overlap, and a layout whose result nobody can see is not a
+// layout.
+const WIDGET_TYPES = [
+	['', 'Empty'],
+	['caption', 'Photo caption'],
+	['clock', 'Clock'],
+	['date', 'Date'],
+	['entity', 'Home Assistant entity'],
+	['panel', 'Grafana panel'],
+];
+
+async function showOverlay() {
+	const f = state.frame;
+	const bySlot = {};
+	for (const w of f.widgets || []) bySlot[w.slot] = w;
+
+	const corner = (slot, title) => {
+		const w = bySlot[slot] || { type: '', scale: 1 };
+		const opts = WIDGET_TYPES.map(([v, label]) =>
+			`<option value="${v}" ${w.type === v ? 'selected' : ''}>${label}</option>`).join('');
+
+		return `<div class="corner ${slot}" data-slot="${slot}">
+			<h3>${title}</h3>
+			<select data-widget-type>${opts}</select>
+			${w.type ? `
+				<div class="row"><span>size ×</span>
+					<input class="boost-input" type="number" min="0.4" max="3" step="0.1"
+					       data-widget-scale value="${w.scale || 1}"></div>` : ''}
+			${widgetOptions(w, f)}
+		</div>`;
+	};
+
+	$('panel').innerHTML = `
+		<div class="diag">
+			<span>one widget per corner · applies on Save</span>
+			<span>widget values come from the brain, so no screen holds a token</span>
+		</div>
+		<div class="corners">
+			${corner('top-left', 'Top left')}
+			${corner('top-right', 'Top right')}
+			${corner('bottom-left', 'Bottom left')}
+			${corner('bottom-right', 'Bottom right')}
+		</div>`;
+
+	$('panel').addEventListener('change', onOverlayEdit);
+	$('panel').addEventListener('input', onOverlayEdit);
+}
+
+// Fields that only some widgets have: a clock has a format, an entity has an entity.
+function widgetOptions(w, f) {
+	switch (w.type) {
+		case 'caption':
+			return `<div class="opts">
+				<label><input type="checkbox" data-caption="show_source" ${f.show_source !== false ? 'checked' : ''}> source</label>
+				<label><input type="checkbox" data-caption="show_date" ${f.show_date !== false ? 'checked' : ''}> date</label>
+				<label><input type="checkbox" data-caption="show_place" ${f.show_place !== false ? 'checked' : ''}> place</label>
+			</div>`;
+		case 'clock':
+			return `<div class="row"><span>format</span><select data-widget-format>
+				<option value="24h" ${w.format !== '12h' ? 'selected' : ''}>24-hour</option>
+				<option value="12h" ${w.format === '12h' ? 'selected' : ''}>12-hour</option>
+			</select></div>`;
+		case 'date':
+			return `<div class="row"><span>format</span><select data-widget-format>
+				<option value="short" ${w.format !== 'long' ? 'selected' : ''}>Mon 3 Jun</option>
+				<option value="long" ${w.format === 'long' ? 'selected' : ''}>Monday 3 June</option>
+			</select></div>`;
+		case 'entity':
+			return `<div class="row"><span>entity</span>
+					<input type="text" data-widget-entity placeholder="sensor.outside_temperature"
+					       value="${escapeHTML(w.entity || '')}"></div>
+				<div class="row"><span>label</span>
+					<input type="text" data-widget-label placeholder="Outside"
+					       value="${escapeHTML(w.label || '')}"></div>`;
+		case 'panel':
+			return `<div class="row"><span>panel</span>
+					<input type="text" data-widget-panel placeholder="configured panel name"
+					       value="${escapeHTML(w.panel || '')}"></div>`;
+		default:
+			return '';
+	}
+}
+
+function onOverlayEdit(e) {
+	const cornerEl = e.target.closest('[data-slot]');
+	if (!cornerEl || state.tab !== 'overlay') return;
+	const slot = cornerEl.dataset.slot;
+	const f = state.frame;
+	f.widgets = f.widgets || [];
+
+	if (e.target.dataset.caption !== undefined) {
+		f[e.target.dataset.caption] = e.target.checked;
+		return;
+	}
+
+	let w = f.widgets.find((x) => x.slot === slot);
+	if (e.target.hasAttribute('data-widget-type')) {
+		const type = e.target.value;
+		f.widgets = f.widgets.filter((x) => x.slot !== slot);
+		if (type) f.widgets.push({ id: slot, type, slot, scale: w ? w.scale || 1 : 1 });
+		// The available fields change with the type, so this corner has to be redrawn.
+		showOverlay();
+		return;
+	}
+	if (!w) return;
+
+	if (e.target.hasAttribute('data-widget-scale')) w.scale = parseFloat(e.target.value) || 1;
+	else if (e.target.hasAttribute('data-widget-format')) w.format = e.target.value;
+	else if (e.target.hasAttribute('data-widget-entity')) w.entity = e.target.value.trim();
+	else if (e.target.hasAttribute('data-widget-panel')) w.panel = e.target.value.trim();
+	else if (e.target.hasAttribute('data-widget-label')) w.label = e.target.value;
+}
+
 async function showBuckets() {
 	const buckets = (await api('/api/buckets')).sort((a, b) => b.share - a.share);
 	if (!state.albumWeights) state.albumWeights = { ...(state.settings.album_weights || {}) };
@@ -759,7 +906,7 @@ async function render() {
 	if (state.busy) return;
 	state.busy = true;
 	try {
-		await ({ plan: showPlan, albums: showAlbums, buckets: showBuckets })[state.tab]();
+		await ({ plan: showPlan, albums: showAlbums, overlay: showOverlay, buckets: showBuckets })[state.tab]();
 		if (state.mediaOK) notice('');
 	} catch (err) {
 		notice(err.message, true);
@@ -911,11 +1058,33 @@ const frame = {
 	on: false, paused: false, slots: [], i: -1, timer: null, layer: 0, settings: null,
 };
 
+// Ticks the overlays without touching the photograph.
+function frameTick() {
+	clearInterval(frame.ticker);
+	frame.ticker = setInterval(() => {
+		if (frame.on && frame.current) frameChrome(frame.current);
+	}, 10000);
+}
+
 async function frameStart() {
 	// A real screen asks for slots to play and reports them; the console only previews, so its
 	// browsing never lands in playback history.
 	const path = kiosk ? `/api/next?n=40&device=${encodeURIComponent(deviceName())}` : '/api/plan?n=40';
-	const plan = await api(path);
+
+	let plan;
+	try {
+		plan = await api(path);
+	} catch (err) {
+		// The brain lives on a server that gets rebooted. A frame holding forty photographs should
+		// keep showing them and try again later, not put an error on the wall.
+		if (frame.slots.length) {
+			frame.i = -1;
+			setTimeout(() => frameStart().catch(() => {}), 30000);
+			frameNext(1);
+			return;
+		}
+		throw err;
+	}
 	frame.slots = plan.slots;
 	// Use the controls as they stand, so the preview reflects an unsaved experiment.
 	frame.settings = { ...plan.frame, ...(state.frame ? readFrame() : {}) };
@@ -926,6 +1095,8 @@ async function frameStart() {
 	$('frame').classList.add('on');
 	$('frame').style.setProperty('--fade', parseDuration(frame.settings.transition_time) + 's');
 	applyDrift(frame.settings);
+	frameTick();
+	if (kiosk && !frame.events) listenForChanges();
 	document.body.style.overflow = 'hidden';
 	if ($('frame').requestFullscreen) $('frame').requestFullscreen().catch(() => {});
 	frameNext(1);
@@ -962,6 +1133,30 @@ function applyDrift(f) {
 	chrome.style.animationPlayState = on ? 'running' : 'paused';
 }
 
+// Live updates. A change made in the console reaches every screen at once instead of waiting for
+// the next batch, which at a forty-five-second dwell would be half an hour away.
+function listenForChanges() {
+	if (frame.events) frame.events.close();
+	const source = new EventSource('/api/events');
+	frame.events = source;
+
+	source.addEventListener('frame', async () => {
+		// Presentation only: apply it to the photograph already on screen.
+		try {
+			const f = await api('/api/frame');
+			frame.settings = f;
+			$('frame').style.setProperty('--fade', parseDuration(f.transition_time) + 's');
+			applyDrift(f);
+			if (frame.current) frameChrome(frame.current);
+		} catch { /* the next batch will bring it */ }
+	});
+
+	source.addEventListener('selection', () => {
+		// Which photographs are eligible has changed, so the batch in hand is stale.
+		frameStart().catch(() => {});
+	});
+}
+
 function frameStop() {
 	// On a television there is nothing to go back to, so leaving simply starts again.
 	if (kiosk) {
@@ -970,6 +1165,7 @@ function frameStop() {
 	}
 	frame.on = false;
 	clearTimeout(frame.timer);
+	clearInterval(frame.ticker);
 	$('frame').classList.remove('on');
 	document.body.style.overflow = '';
 	if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -1005,9 +1201,18 @@ function frameRender(slot) {
 
 	el.innerHTML = `
 		${f.backdrop === 'blur' && !move.fills ? `<div class="backdrop" style="background-image:url('${url}')"></div>` : ''}
+		<img class="stand-in" src="${slot.media.thumbnail}" alt="">
 		<img class="photo" src="${url}" alt="">`;
 
 	const img = el.querySelector('.photo');
+	const reveal = () => {
+		img.classList.add('ready');
+		const standIn = el.querySelector('.stand-in');
+		if (standIn) setTimeout(() => standIn.remove(), 500);
+	};
+	if (img.complete) reveal(); else img.addEventListener('load', reveal, { once: true });
+	const standIn = el.querySelector('.stand-in');
+	if (standIn) standIn.style.transform = move.from;
 	img.style.transition = 'none';
 	img.style.transform = move.from;
 	// Force the starting transform to be committed before the animated one replaces it, otherwise
@@ -1015,6 +1220,10 @@ function frameRender(slot) {
 	void img.offsetWidth;
 	img.style.transition = `transform ${move.seconds}s linear`;
 	img.style.transform = move.to;
+
+	// The chrome is redrawn on a clock of its own: rebuilding it only when the photograph changes
+	// left a clock that could be most of a minute wrong, which is worse than having no clock.
+	frame.current = slot;
 
 	el.classList.add('show');
 	other.classList.remove('show');
@@ -1097,40 +1306,57 @@ function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi); }
 
 function frameChrome(slot) {
 	const f = frame.settings;
-	const place = [slot.city, slot.country].filter(Boolean).join(', ');
-	const sub = [f.show_date ? formatDate(slot.taken_at) : '', f.show_place ? place : '']
-		.filter(Boolean).join(' · ');
+	$('frame-chrome').innerHTML = (f.widgets || []).map((w) => renderWidget(w, slot, f)).join('');
+}
 
-	const widgets = (f.widgets || []).map((w) => {
-		let value = '', label = w.label || '';
-		if (w.type === 'clock') {
-			value = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-		} else if (w.type === 'date') {
-			value = new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
-		} else if (w.type === 'entity') {
-			// Values are aggregated by the brain, so no screen ever holds a Home Assistant token.
-			const v = (slot.entities || {})[w.entity];
-			if (v === undefined) return '';
-			value = v.value + (v.unit || ''); label = label || v.name || w.entity;
-		} else if (w.type === 'panel') {
-			return `<div class="widget ${w.slot}"><img src="/widget/panel/${encodeURIComponent(w.panel)}"
-			        style="max-width:22vw;border-radius:6px;opacity:.9"></div>`;
-		} else {
-			return '';
-		}
-		return `<div class="widget ${w.slot}"><div class="value">${escapeHTML(value)}</div>
-		        ${label ? `<div class="label">${escapeHTML(label)}</div>` : ''}</div>`;
-	}).join('');
+// One corner, one widget. Scale is a multiplier on the widget's own sizes rather than a transform,
+// so a bigger clock stays crisp instead of being a magnified small one.
+function renderWidget(w, slot, f) {
+	const scale = w.scale || 1;
+	const box = (inner, extra = '') =>
+		`<div class="widget ${w.slot}" style="--w-scale:${scale}" ${extra}>${inner}</div>`;
 
-	$('frame-chrome').innerHTML = `
-		${f.show_source || sub ? `<div class="caption">
+	if (w.type === 'caption') {
+		const place = [slot.city, slot.country].filter(Boolean).join(', ');
+		const sub = [f.show_date ? formatDate(slot.taken_at) : '', f.show_place ? place : '']
+			.filter(Boolean).join(' · ');
+		if (!f.show_source && !sub) return '';
+		return box(`
 			${f.show_source ? `<div class="src">${escapeHTML(slot.source)}</div>` : ''}
-			${sub ? `<div class="sub">${escapeHTML(sub)}</div>` : ''}
-		</div>` : ''}
-		${widgets}`;
-	$('frame-hud').textContent =
-		`${frame.i + 1} / ${frame.slots.length} · ${frame.paused ? 'paused' : 'playing'} · ` +
-		'← → to move, space to pause, esc to leave';
+			${sub ? `<div class="sub">${escapeHTML(sub)}</div>` : ''}`, 'data-caption');
+	}
+
+	if (w.type === 'clock') {
+		const value = new Date().toLocaleTimeString([],
+			w.format === '12h' ? { hour: 'numeric', minute: '2-digit' }
+			                   : { hour: '2-digit', minute: '2-digit', hour12: false });
+		return box(`<div class="value">${escapeHTML(value)}</div>` +
+			(w.label ? `<div class="label">${escapeHTML(w.label)}</div>` : ''));
+	}
+
+	if (w.type === 'date') {
+		const value = new Date().toLocaleDateString([],
+			w.format === 'long' ? { weekday: 'long', day: 'numeric', month: 'long' }
+			                    : { weekday: 'short', day: 'numeric', month: 'short' });
+		return box(`<div class="value date">${escapeHTML(value)}</div>` +
+			(w.label ? `<div class="label">${escapeHTML(w.label)}</div>` : ''));
+	}
+
+	if (w.type === 'entity') {
+		// Values are aggregated by the brain, so no screen ever holds a Home Assistant token.
+		const v = (slot.entities || {})[w.entity];
+		if (!v) return box(`<div class="value pending">—</div>` +
+			`<div class="label">${escapeHTML(w.label || w.entity)}</div>`);
+		return box(`<div class="value">${escapeHTML(v.value + (v.unit || ''))}</div>` +
+			`<div class="label">${escapeHTML(w.label || v.name || w.entity)}</div>`);
+	}
+
+	if (w.type === 'panel') {
+		return box(`<img class="panel" src="/widget/panel/${encodeURIComponent(w.panel)}" alt="">` +
+			(w.label ? `<div class="label">${escapeHTML(w.label)}</div>` : ''));
+	}
+
+	return '';
 }
 
 function formatDate(iso) {

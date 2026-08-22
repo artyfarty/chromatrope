@@ -100,10 +100,13 @@ type Frame struct {
 	Widgets []Widget `yaml:"widgets" json:"widgets"`
 }
 
-// Widget is one panel in a corner of the frame.
+// Widget is one panel in a corner of the frame. A corner holds at most one.
 type Widget struct {
-	ID   string `yaml:"id" json:"id"`
-	Type string `yaml:"type" json:"type"` // clock | date | photo_meta | entity | panel | html
+	ID string `yaml:"id" json:"id"`
+	// Type is caption | clock | date | entity | panel. The caption — where the photograph came
+	// from, when and where it was taken — is a widget like any other, so it can be moved to
+	// whichever corner suits the room rather than being nailed to one.
+	Type string `yaml:"type" json:"type"`
 	Slot string `yaml:"slot" json:"slot"` // top-left | top-right | bottom-left | bottom-right
 
 	Label string `yaml:"label" json:"label"`
@@ -111,9 +114,16 @@ type Widget struct {
 	Entity string `yaml:"entity" json:"entity"`
 	// Panel names a configured Grafana panel for type=panel.
 	Panel string `yaml:"panel" json:"panel"`
-	// Format is type-specific: a clock layout, a number format.
+	// Format is type-specific: a clock layout, a date layout.
 	Format string `yaml:"format" json:"format"`
+
+	// Scale multiplies the widget's size. Sitting across a room from a television is not the same
+	// as sitting at a desk, and no single default is right for both.
+	Scale float64 `yaml:"scale" json:"scale"`
 }
+
+// Slots are the four corners a widget can occupy.
+var Slots = []string{"top-left", "top-right", "bottom-left", "bottom-right"}
 
 // FrameDefaults returns a presentation that looks like a photo frame rather than a slideshow: a
 // long dwell, a slow cross-fade, gentle motion, and only the caption a person actually reads.
@@ -136,7 +146,8 @@ func FrameDefaults() Frame {
 		ShowDate:       true,
 		ShowPlace:      true,
 		Widgets: []Widget{
-			{ID: "clock", Type: "clock", Slot: "top-right", Format: "15:04"},
+			{ID: "caption", Type: "caption", Slot: "bottom-left", Scale: 1},
+			{ID: "clock", Type: "clock", Slot: "top-right", Scale: 1},
 		},
 	}
 }
@@ -170,6 +181,24 @@ func (f *Frame) Normalise() {
 	if f.FillMaxScale < 1 {
 		f.FillMaxScale = 3
 	}
+	seen := map[string]bool{}
+	kept := f.Widgets[:0]
+	for i := range f.Widgets {
+		w := f.Widgets[i]
+		if w.Scale == 0 {
+			w.Scale = 1
+		}
+		w.Scale = clamp(w.Scale, 0.4, 3)
+		// One widget per corner: two things in the same corner would simply overlap, and a layout
+		// nobody can see the result of is not a layout.
+		if w.Type == "" || w.Type == "none" || seen[w.Slot] {
+			continue
+		}
+		seen[w.Slot] = true
+		kept = append(kept, w)
+	}
+	f.Widgets = kept
+
 	f.DriftAmplitude = clamp(f.DriftAmplitude, 0, 200)
 	if f.DriftPeriod < Duration(30*time.Second) {
 		// Faster than this and the drift stops being invisible, which defeats the point: it is

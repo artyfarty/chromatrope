@@ -25,11 +25,12 @@ type Server struct {
 	hist    *store.Store
 	media   *media.Server
 	cfg     *config.Config
+	events_ *broker
 }
 
 // New builds the server.
 func New(planner *playlist.Planner, src immich.Source, hist *store.Store, server *media.Server, cfg *config.Config) *Server {
-	return &Server{planner: planner, src: src, hist: hist, media: server, cfg: cfg}
+	return &Server{planner: planner, src: src, hist: hist, media: server, cfg: cfg, events_: newBroker()}
 }
 
 // Handler returns the routed handler.
@@ -45,6 +46,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/frame", s.getFrame)
 	mux.HandleFunc("PUT /api/frame", s.putFrame)
 	mux.HandleFunc("POST /api/refresh", s.refresh)
+	mux.HandleFunc("GET /api/events", s.events)
 
 	// /api/plan previews without recording; /api/next is what a frame consumes. Keeping them
 	// separate is what stops the admin UI's constant re-planning from poisoning playback history.
@@ -203,6 +205,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	// Which photographs are eligible has changed, so a screen must start a fresh batch rather than
+	// finish playing one chosen under the old rules.
+	s.events_.publish("selection")
 	ok(w, s.planner.Settings())
 }
 
@@ -222,6 +227,9 @@ func (s *Server) putFrame(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	// Presentation changes apply to the photograph already on screen, so screens take these without
+	// interrupting what they are showing.
+	s.events_.publish("frame")
 	ok(w, s.planner.Frame())
 }
 
@@ -232,6 +240,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.events_.publish("selection")
 	ok(w, map[string]any{"refreshed": true})
 }
 
