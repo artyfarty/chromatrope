@@ -2,7 +2,6 @@ package selection
 
 import (
 	"fmt"
-	"math"
 	"testing"
 
 	"chromatrope/brain/internal/immich"
@@ -24,7 +23,7 @@ func TestBalanceDampsTheCommon(t *testing.T) {
 	in := map[string][]string{
 		"a": {"often"}, "b": {"median"}, "c": {"rare"}, "d": nil,
 	}
-	b := NewFaceBalance(people(), in, nil, 1)
+	b := NewFaceBalance(people(), in, nil, 1, 1)
 
 	got := map[string]float64{}
 	for _, id := range []string{"a", "b", "c", "d"} {
@@ -32,27 +31,27 @@ func TestBalanceDampsTheCommon(t *testing.T) {
 		got[id] = w
 	}
 
-	if !(got["a"] < got["b"] && got["b"] < got["c"]) {
+	if !(got["a"] < got["b"] && got["b"] <= got["c"]) {
 		t.Fatalf("weights should rise as a person gets rarer: %v", got)
 	}
-	if got["c"] != 1 {
-		t.Errorf("the rarest person should be certain: %v", got["c"])
+	// Anybody at or below the typical count is certain; only those above it are damped. Rejection
+	// sampling has no way to say "more often than always", so the top of the scale is a clamp.
+	if got["c"] != 1 || got["b"] != 1 {
+		t.Errorf("nobody at or below the median should be damped: %v", got)
 	}
-	// A photograph of nobody sits at the average, so balancing changes the mix of people without
-	// changing how much of the wall is people at all. Anything else — 1 in particular — turns
-	// "even out the faces" into "show fewer faces", which is not what it says.
-	if got["d"] <= got["a"] || got["d"] >= got["c"] {
-		t.Errorf("a faceless photograph should sit between the common and the rare: %v", got)
+	// One faceless photograph makes "no one" the rarest participant of all — the same rule as
+	// anybody else, which is the point.
+	if got["d"] != 1 {
+		t.Errorf("with one faceless photo, no one is the rarest participant: %v", got)
 	}
-	// Fifty times as many photographs, but nothing like fifty times the damping in practice: the
-	// reference is the typical person, not the rarest.
-	if got["a"] < 0.01 || got["a"] > 0.1 {
+	// And the common one is damped without being annihilated by whoever happens to be rarest.
+	if got["a"] < 0.1 || got["a"] > 0.35 {
 		t.Errorf("damping of the most common looks wrong: %v", got["a"])
 	}
 }
 
 func TestExponentZeroLeavesTheDrawAlone(t *testing.T) {
-	b := NewFaceBalance(people(), map[string][]string{"a": {"often"}, "b": nil}, nil, 0)
+	b := NewFaceBalance(people(), map[string][]string{"a": {"often"}, "b": nil}, nil, 0, 1)
 	for _, id := range []string{"a", "b"} {
 		if w, _ := b.Of(asset(id)); w != 1 {
 			t.Fatalf("exponent 0 should change nothing, got %v for %s", w, id)
@@ -60,9 +59,10 @@ func TestExponentZeroLeavesTheDrawAlone(t *testing.T) {
 	}
 }
 
-// The setting is named after evening out faces, and that is all it should do: the share of the wall
-// given to photographs of people must not move when it is turned up.
-func TestBalancingDoesNotEmptyTheWallOfPeople(t *testing.T) {
+// "No one" is a participant, not an exception. Landscapes are usually the largest group in a
+// library, and a rule that evens out the people while leaving the largest group of all untouched is
+// not evening anything out.
+func TestNoOneIsAParticipant(t *testing.T) {
 	// A pool shaped like a real one: the common person is most of the photographs of people.
 	in := map[string][]string{}
 	for _, who := range people() {
@@ -71,29 +71,35 @@ func TestBalancingDoesNotEmptyTheWallOfPeople(t *testing.T) {
 		}
 	}
 
-	b := NewFaceBalance(people(), in, nil, 1)
+	// Five thousand landscapes against two thousand photographs of the most common person: no one
+	// is now the biggest group, so it should be damped harder than any of them.
+	b := NewFaceBalance(people(), in, nil, 1, 5000)
 
-	// The average photograph of somebody, and the photograph of nobody, should be worth the same:
-	// that equality is what keeps the ratio between them where it was.
-	withPeople, n := 0.0, 0
-	for id := range in {
-		w, _ := b.Of(asset(id))
-		withPeople += w
-		n++
+	nobody, why := b.Of(asset("landscape"))
+	common, _ := b.Of(asset("often-1"))
+	rare, _ := b.Of(asset("rare-1"))
+
+	// The biggest group is damped hardest. The others are at or below the typical count and so are
+	// certain — which is the clamp, not an accident.
+	if !(nobody < common && common <= rare) {
+		t.Fatalf("the biggest group should be damped hardest: nobody %v, common %v, rare %v",
+			nobody, common, rare)
 	}
-	average := withPeople / float64(n)
-	nobody, _ := b.Of(asset("landscape"))
+	if why == "" {
+		t.Error("a damped photograph should say why, even when the reason is that it has nobody in it")
+	}
 
-	if math.Abs(average-nobody) > 0.02 {
-		t.Fatalf("a photograph of nobody (%v) should be worth the average of the rest (%v)",
-			nobody, average)
+	// And it can be overruled by hand like anybody else, including all the way to never.
+	banned := NewFaceBalance(people(), in, map[string]float64{NoOne: 0}, 1, 5000)
+	if w, _ := banned.Of(asset("landscape")); w != 0 {
+		t.Fatalf("no one should be bannable like anybody else, got %v", w)
 	}
 }
 
 // Zero is a ban, and a ban is the bottom of the same scale rather than a separate list.
 func TestZeroIsNever(t *testing.T) {
 	in := map[string][]string{"a": {"rare"}, "group": {"often", "rare"}}
-	b := NewFaceBalance(people(), in, map[string]float64{"rare": 0}, 1)
+	b := NewFaceBalance(people(), in, map[string]float64{"rare": 0}, 1, 0)
 
 	if w, why := b.Of(asset("a")); w != 0 || why == "" {
 		t.Fatalf("a banned face should never be shown, and should say who: %v %q", w, why)
@@ -108,7 +114,7 @@ func TestZeroIsNever(t *testing.T) {
 // one would take that away.
 func TestTheLeastDampedPersonDecides(t *testing.T) {
 	in := map[string][]string{"alone": {"often"}, "group": {"often", "rare"}}
-	b := NewFaceBalance(people(), in, nil, 1)
+	b := NewFaceBalance(people(), in, nil, 1, 0)
 
 	alone, _ := b.Of(asset("alone"))
 	group, _ := b.Of(asset("group"))
@@ -123,8 +129,8 @@ func TestTheLeastDampedPersonDecides(t *testing.T) {
 // The manual multiplier overrules the arithmetic, which is what it is for.
 func TestManualOverrulesTheArithmetic(t *testing.T) {
 	in := map[string][]string{"a": {"often"}}
-	plain := NewFaceBalance(people(), in, nil, 1)
-	boosted := NewFaceBalance(people(), in, map[string]float64{"often": 8}, 1)
+	plain := NewFaceBalance(people(), in, nil, 1, 0)
+	boosted := NewFaceBalance(people(), in, map[string]float64{"often": 8}, 1, 0)
 
 	before, _ := plain.Of(asset("a"))
 	after, _ := boosted.Of(asset("a"))

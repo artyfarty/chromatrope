@@ -29,29 +29,39 @@ type FaceBalance struct {
 	Banned map[string]bool
 	// Nobody is what a photograph with no recognised face is worth.
 	//
-	// It has to be the average of everybody else rather than 1, or balancing does something nobody
-	// asked for: rejection sampling can only ever *reduce* a candidate's chances, so damping the
-	// common faces while leaving landscapes untouched does not rebalance the people — it quietly
-	// empties the wall of people altogether. Measured on the reference library, turning balancing on
-	// took face appearances across three hundred slots from 85 to 31 while barely moving who was in
-	// them, which is the wrong result twice over.
+	// "No one" is a participant in the balancing like anybody else, with its own count and its own
+	// multiplier. Landscapes are usually the largest group in a library, and a rule that evens out
+	// the people while leaving the largest group of all untouched is not evening anything out.
 	//
-	// Damping the faceless photographs by the same average keeps the ratio of people to everything
-	// else exactly where it was, and leaves the setting doing only the thing it is named after.
+	// (The first attempt pinned this to the average of the people, to hold the ratio of people to
+	// everything else exactly where it was. That is a different, defensible policy — but it is not
+	// what "even out the faces" means, and it made the setting unable to answer the question it was
+	// built for.)
 	Nobody float64
 	// Names is for explaining a rejection in words somebody can act on.
 	Names map[string]string
 }
 
+// NoOne is the id under which photographs with nobody in them are counted and weighted. It is a
+// participant, not an exception: see FaceBalance.Nobody.
+const NoOne = "no-one"
+
 // NewFaceBalance resolves the weights once, for a library snapshot.
+//
+// faceless is how many photographs in the pool have nobody recognised in them.
 func NewFaceBalance(people []immich.Person, inAsset map[string][]string,
-	manual map[string]float64, exponent float64) *FaceBalance {
+	manual map[string]float64, exponent float64, faceless int) *FaceBalance {
 
 	b := &FaceBalance{
 		People: inAsset,
 		Weight: map[string]float64{},
 		Banned: map[string]bool{},
 		Names:  map[string]string{},
+	}
+	// "No one" joins the list rather than sitting outside it.
+	if faceless > 0 {
+		people = append(append([]immich.Person(nil), people...),
+			immich.Person{ID: NoOne, Name: "no one", Assets: faceless})
 	}
 	if len(people) == 0 {
 		return b
@@ -73,7 +83,6 @@ func NewFaceBalance(people []immich.Person, inAsset map[string][]string,
 	median := float64(counts[len(counts)/2])
 
 	raw := make(map[string]float64, len(people))
-	highest := 0.0
 	for _, p := range people {
 		b.Names[p.ID] = p.Name
 
@@ -90,40 +99,45 @@ func NewFaceBalance(people []immich.Person, inAsset map[string][]string,
 		if exponent > 0 && p.Assets > 0 {
 			balanced = math.Pow(median/float64(p.Assets), exponent)
 		}
-		w := multiplier * balanced
-		raw[p.ID] = w
-		if w > highest {
-			highest = w
-		}
+		raw[p.ID] = multiplier * balanced
 	}
 
-	// Normalised so the most-favoured person is certain and everybody else is relative to them.
-	// Rejection sampling cannot express "more often than always", so the scale has to end at 1 —
-	// which makes every weight a statement about who is *damped*, and damping is the whole idea.
+	// Normalised against the typical participant, then clamped: anybody at or below the median
+	// count is certain, and only those above it are damped.
+	//
+	// Not against the most-favoured, which is what this did first. One participant with a handful of
+	// photographs then sets the scale for everybody, and a single rare face — or a library with two
+	// landscapes in it — compresses the entire cast into near-invisibility. The median is stable
+	// against exactly that, and rejection sampling cannot express "more often than always" anyway,
+	// so the top of the scale has to be a clamp rather than a maximum.
+	scale := 1.0
+	if len(counts) > 0 {
+		mid := float64(counts[len(counts)/2])
+		if exponent > 0 && mid > 0 {
+			scale = math.Pow(median/mid, exponent)
+		}
+	}
+	if scale <= 0 {
+		scale = 1
+	}
 	for id, w := range raw {
-		b.Weight[id] = w / highest
+		b.Weight[id] = math.Min(1, w/scale)
 	}
 
-	// What a photograph of nobody is worth: whatever a photograph of somebody is worth on average,
-	// weighted by how often each person actually turns up. See the field's comment.
-	seen, total := 0, 0.0
-	for _, p := range people {
-		if w, known := b.Weight[p.ID]; known {
-			total += w * float64(p.Assets)
-			seen += p.Assets
-		}
-	}
 	b.Nobody = 1
-	if seen > 0 {
-		b.Nobody = total / float64(seen)
+	if w, known := b.Weight[NoOne]; known {
+		b.Nobody = w
+	}
+	if b.Banned[NoOne] {
+		b.Nobody = 0
 	}
 	return b
 }
 
 // Of returns how likely this photograph is to be kept, and why if it is not certain.
 //
-// A photograph with nobody in it is worth the average of the ones with somebody, so that balancing
-// changes the mix of people without changing how much of the wall is people at all.
+// A photograph with nobody in it is weighed like anybody else's photographs: "no one" is a
+// participant with a count and a multiplier of its own.
 //
 // Where several people are in one photograph the *least* damped decides. The alternative — the most
 // damped, or the product — punishes a group photograph for containing somebody common, when a group
@@ -131,7 +145,7 @@ func NewFaceBalance(people []immich.Person, inAsset map[string][]string,
 func (b *FaceBalance) Of(a immich.Asset) (float64, string) {
 	who := b.People[a.ID]
 	if len(who) == 0 {
-		return b.Nobody, "keeping the balance of people to everything else"
+		return b.Nobody, "photographs of no one come up often"
 	}
 
 	best := 0.0
@@ -152,7 +166,7 @@ func (b *FaceBalance) Of(a immich.Asset) (float64, string) {
 	if best == 0 {
 		// Faces Immich has not clustered to anybody: nothing is known about who they are, so this
 		// photograph is treated like one with nobody in it.
-		return b.Nobody, "keeping the balance of people to everything else"
+		return b.Nobody, "photographs of no one come up often"
 	}
 	if bestName == "" {
 		bestName = "somebody"

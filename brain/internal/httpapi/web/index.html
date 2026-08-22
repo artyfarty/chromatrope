@@ -197,6 +197,10 @@
 	/* A face crop is square and is the whole point of the card, so it is not cropped again. */
 	.album .cover.face-crop { aspect-ratio: 1 / 1; }
 	.album .cover.face-crop img { object-fit: cover; }
+	.album .no-one { width: 100%; height: 100%; display: grid; place-content: center;
+	                 text-align: center; color: var(--ink-dim); font-size: 13px;
+	                 background: var(--panel-2); }
+	.album .no-one small { font-size: 11px; opacity: .7; }
 	.album.banned { border-color: var(--event); box-shadow: 0 0 0 1px var(--event) inset; }
 	.album.banned .cover img { opacity: .25; filter: grayscale(1); }
 	.album .n.unnamed { color: var(--ink-dim); font-style: italic; font-weight: 400; }
@@ -329,9 +333,10 @@
 			<label>
 				<div class="label-row"><span>Even out faces</span><span id="face_balance-v"></span></div>
 				<input type="range" id="face_balance" min="0" max="1" step="0.05">
-				<div class="hint">Somebody photographed fifty times as often should not be fifty times
-				as likely to be on the wall. 0 leaves the draw alone; per-face multipliers on the
-				Faces tab overrule this.</div>
+				<div class="hint">Five hundred sessions with one person does not mean they should own
+				the wall. Evens out how often each person comes up, counted over the pool — and
+				"no one" is a participant too, usually the largest. 0 leaves the draw alone;
+				multipliers on the Faces tab overrule it.</div>
 			</label>
 			<label>
 				<div class="label-row"><span>History window</span><span id="history_window-v"></span></div>
@@ -1249,8 +1254,13 @@ async function showFaces() {
 	const shown = people.filter((p) => p.assets >= 3);
 	const cards = shown.map((p) => {
 		const w = state.faceWeights[p.id] ?? 1;
+		// "No one" is a participant in the balancing like anybody else, usually the largest, so it
+		// gets a card like anybody else. Leaving it out would leave the biggest lever invisible.
+		const crop = p.face
+			? `<img loading="lazy" src="${p.face}" alt="">`
+			: '<div class="no-one">no one<br><small>landscapes, objects, everything else</small></div>';
 		return `<label class="album ${w === 0 ? 'banned' : ''}" data-face-card="${p.id}">
-			<div class="cover face-crop"><img loading="lazy" src="${p.face}" alt=""></div>
+			<div class="cover face-crop">${crop}</div>
 			<div class="who">
 				<div class="n ${p.named ? '' : 'unnamed'}" title="${escapeHTML(p.name)}">${escapeHTML(p.name)}</div>
 				<div class="s"><span>${p.assets.toLocaleString()} photos</span>

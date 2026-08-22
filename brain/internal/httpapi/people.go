@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+
+	"chromatrope/brain/internal/immich"
+	"chromatrope/brain/internal/selection"
 )
 
 // Who is in the library, and how much of the wall each of them gets.
@@ -28,6 +31,30 @@ func (s *Server) people(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Photographs of no one are a participant in the balancing like anybody else — usually the
+	// largest one — so they are listed like anybody else, with a count and a multiplier of their
+	// own. Leaving them out of the list would leave the biggest lever invisible.
+	withFaces := map[string]bool{}
+	faces, err := s.src.Faces(r.Context(), ids)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	for id, fs := range faces {
+		for _, f := range fs {
+			if f.PersonID != "" {
+				withFaces[id] = true
+				break
+			}
+		}
+	}
+	faceless := len(assets) - len(withFaces)
+	if faceless > 0 {
+		people = append([]immich.Person{{
+			ID: selection.NoOne, Name: "no one", Assets: faceless,
+		}}, people...)
+	}
+
 	sel := s.planner.Settings()
 	total := 0
 	for _, p := range people {
@@ -46,7 +73,7 @@ func (s *Server) people(w http.ResponseWriter, r *http.Request) {
 		if total > 0 {
 			share = float64(p.Assets) / float64(total)
 		}
-		out = append(out, map[string]any{
+		item := map[string]any{
 			"id":     p.ID,
 			"name":   name,
 			"named":  p.Name != "",
@@ -55,7 +82,13 @@ func (s *Server) people(w http.ResponseWriter, r *http.Request) {
 			"hidden": p.Hidden,
 			"weight": faceWeight(sel.FaceWeights, p.ID),
 			"face":   "/media/person/" + p.ID,
-		})
+		}
+		if p.ID == selection.NoOne {
+			item["name"] = "no one"
+			item["named"] = true
+			item["face"] = ""
+		}
+		out = append(out, item)
 	}
 	ok(w, out)
 }

@@ -514,7 +514,14 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	snap := p.snapshot
 	p.mu.Unlock()
 	if snap != nil && (len(sel.FaceWeights) > 0 || sel.FaceBalance > 0) {
-		balance := selection.NewFaceBalance(snap.people, snap.inAsset, sel.FaceWeights, sel.FaceBalance)
+		faceless := 0
+		for _, a := range assets {
+			if len(snap.inAsset[a.ID]) == 0 {
+				faceless++
+			}
+		}
+		balance := selection.NewFaceBalance(snap.people, snap.inAsset,
+			sel.FaceWeights, sel.FaceBalance, faceless)
 		sopts.AssetWeight = balance.Of
 	}
 	sopts.Reject = func(a immich.Asset) string {
