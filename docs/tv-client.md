@@ -1,9 +1,17 @@
 # The television client
 
 A shell that hosts a renderer, handles the remote, and plugs into Android's screensaver machinery.
-It holds **no credentials of any kind**: it needs one URL, and the library, the selection and the
-image bytes all arrive from the brain. That is what lets a screen in a living room be treated as
-untrusted.
+It needs one URL, and the library, the selection and the image bytes all arrive from the brain.
+
+It holds **no credentials of anybody else's** — no Immich key, no Home Assistant token, nothing that
+would be worth stealing off a television. The one thing it does hold is its own: a token the brain
+issued to this screen when an administrator let it in, which plays photographs and nudges the
+widgets on its own frame, and revoking it stops this screen and nothing else. That is what lets a
+screen in a living room be treated as untrusted. See [authorisation.md](authorisation.md).
+
+**A new screen shows a pairing code** and waits for somebody to approve it in the console's
+**Screens** tab. Both renderers do this — the web player draws it as a page, the native one draws it
+itself — and neither can be typed into, which is the entire reason the code goes the other way.
 
 Source: [`tv/`](../tv). Package `io.chromatrope.tv`; debug builds install as `…tv.debug`, so a test
 can never disturb a screensaver somebody is using.
@@ -137,9 +145,14 @@ adb shell am start -n io.chromatrope.tv.debug/io.chromatrope.tv.FrameActivity \
   -e url http://<brain-host>:8477 -e device living-room [-e engine native|web|auto]
 ```
 
-The device name is what playback history uses to tell two screens apart; it defaults to the hardware
-model. Everything else — albums, weights, dwell, overlays — is set in the brain's console, which is
-a far better place to choose albums than a remote control.
+The device name here is a **suggestion**: it is what the pairing screen offers itself as, and an
+administrator confirms or changes it when they let the screen in. It defaults to the hardware model.
+It matters because it is what shared playback history is keyed on — a screen that could name itself
+could read another screen's history and decide what the house had already seen, which is why the
+name comes from the token rather than from the request.
+
+Everything else — albums, weights, dwell, overlays — is set in the brain's console, which is a far
+better place to choose albums than a remote control.
 
 ## Making it the screensaver
 

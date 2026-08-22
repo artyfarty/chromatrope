@@ -67,7 +67,9 @@ select {
 	width: 100%; padding: 6px 8px; background: var(--panel-2); color: var(--ink);
 	border: 1px solid var(--line); border-radius: 5px; font: inherit;
 }
-input[type=text], input[type=number] {
+/* Every field a person types into looks the same. Listed rather than left to `input` alone,
+   because that would also catch the range sliders and the checkboxes, which are not boxes. */
+input[type=text], input[type=number], input[type=email], input[type=password] {
 	width: 100%; padding: 6px 8px; background: var(--panel-2); color: var(--ink);
 	border: 1px solid var(--line); border-radius: 5px; font: inherit;
 }

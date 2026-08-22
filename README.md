@@ -133,6 +133,7 @@ A browser UI, embedded in the binary, on the same port.
 - **Weights** — every source the sampler draws from, with its assets, moments, temporal spread and
   resulting share. This is what makes the weighting arguable rather than mysterious.
 - **Faces** — everyone in the pool, or everyone in the library, with a multiplier each.
+- **Screens** — what has been let in, and what is asking to be.
 - **Kept & binned**, and **Settings**, clamped on write.
 
 Changes reach every screen over server-sent events in seconds. So do new versions of the player
@@ -152,6 +153,20 @@ the backdrop, the caption, the clock, and no Home Assistant tiles, Grafana panel
 Where they overlap they agree, because the pan is a line-for-line port with tests either side.
 
 [Which renderer, and why →](docs/adr/0001-rendering-engine.md)
+
+### Who may do what
+
+The console is entered with your **Immich administrator account** — the same one you administer the
+photo library with. There are no accounts here: the server whose photographs these are already knows
+who is allowed, so it is asked, and non-administrators are refused.
+
+A television cannot be typed into, so **a new screen shows an eight-character code** and somebody
+approves it in the console. It then holds a token of its own — not anybody else's credential — that
+plays photographs and nudges the widgets already on its frame, and nothing more. Revoking it in
+**Screens** stops that screen on its very next request.
+
+The brain is locked from its first start; there is no window where it is not.
+[The whole model →](docs/authorisation.md)
 
 ### When things break
 
@@ -226,8 +241,9 @@ quirks, the coordinate-system trap, measured numbers, and why each decision went
 
 - **Immich's database is read-only, always.** Every reference to its schema stays inside the
   schema-mapping package, behind a startup guard.
-- **The TV client holds no secrets.** Immich, Home Assistant and Grafana credentials live in the
-  brain alone.
+- **The TV client holds no secrets of anybody else's.** Immich, Home Assistant and Grafana
+  credentials live in the brain alone; a screen carries only its own token, which an administrator
+  issued and can revoke.
 - **Configuration comes from files**, never from hardcoded values, and environment variables only
   where a platform leaves no alternative.
 - **Anything read from the database must also be expressible over the HTTP API**, so the fallback

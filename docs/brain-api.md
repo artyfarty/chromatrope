@@ -5,16 +5,23 @@ tuning how those slots are chosen.
 
 Default listen address is `:8477` (`brain serve -addr`).
 
+**Everything here is behind one of three classes of route** — open, frame, admin — and which is
+which is [authorisation.md](authorisation.md). In short: the documents are open, a paired screen may
+play and act on the widgets on its own frame, and everything else wants an Immich administrator. A
+screen is let in by showing a code somebody approves in the console; it then carries a token as
+`Authorization: Bearer` or as a cookie.
+
 ## The render plan
 
-`GET /api/plan?n=24[&seed=N]` — a preview, for the console.
-`GET /api/next?device=NAME&n=5[&vw=&vh=&dpr=]` — a batch a screen intends to play.
+`GET /api/plan?n=24[&seed=N]` — a preview, for the console. **Admin.**
+`GET /api/next?n=5[&vw=&vh=&dpr=]` — a batch a screen intends to play. **A paired screen only**, and
+which screen is whichever one its token names.
 
 Neither writes history any more; only [`/api/shown`](#playback-feedback) does. The split still
-matters, for two smaller reasons: `next` requires a device, so the plan can be made against what that
-screen says its viewport is — whether a photograph can fill it is a question about a particular
-screen — and a console re-planning on every settings change should not be indistinguishable from a
-television settling in for the evening.
+matters, for two smaller reasons: `next` is a particular screen asking, so the plan can be made
+against what that screen says its viewport is — whether a photograph can fill it is a question about
+a particular screen — and a console re-planning on every settings change should not be
+indistinguishable from a television settling in for the evening.
 
 ```jsonc
 {
@@ -49,10 +56,13 @@ for as long as this shape holds; changing a field's meaning means bumping it.
 
 ## Playback feedback
 
-`POST /api/shown` — `{"device":"…","asset_id":"…","source":"…"}`
+`POST /api/shown` — `{"asset_id":"…","source":"…"}`
 
 The client reports what it **actually displayed**, one photograph at a time, as each goes up. Both
 halves of a pair are reported: both were on the wall.
+
+Which screen it was comes from the token, not from the message. History is shared across the house,
+so a screen writing into another screen's is a screen deciding what everybody else has already seen.
 
 This is the only thing that writes history. `/api/next` used to write the whole batch down as it
 handed it over, which counted forty photographs whether or not anybody saw them — so an app restart
@@ -160,7 +170,8 @@ Typing an entity id from memory is how a widget ends up quietly showing nothing.
 
 ## Verdicts
 
-`POST /api/verdict` — `{"asset_id":"…","verdict":"like|dislike|none","device":"…"}`
+`POST /api/verdict` — `{"asset_id":"…","verdict":"like|dislike|none"}` — who said it comes from the
+token.
 
 `none` clears rather than storing an opinion of nothing. A dislike publishes a `selection` event, so
 the batches every screen is holding are re-drawn rather than playing out a photograph somebody has

@@ -129,7 +129,16 @@ the console:
 http://<immich-host>:8477
 ```
 
-## 6. Choose what it shows
+## 6. Sign in
+
+It will ask for an **Immich administrator account** — the same one you administer the photo library
+with. There are no accounts here: the server whose photographs these are already knows who is
+allowed, and it is asked. Non-administrators are refused.
+
+The brain is locked from its very first start, so this is the only way in and there is no window
+where it is not. See [authorisation.md](authorisation.md) for the whole model.
+
+## 7. Choose what it shows
 
 In the console, in this order:
 
@@ -146,7 +155,7 @@ The knobs are documented in [selection-model.md](selection-model.md). The two wo
 one: **album size buys airtime sub-linearly** (so a four-hundred-photo weekend does not eat the
 wall), and **playback history is a veto shared by every screen in the house**.
 
-## 7. Put it on a television
+## 8. Put it on a television
 
 ```sh
 cd tv && ./scripts/build.sh
@@ -164,17 +173,21 @@ adb shell settings put secure screensaver_components \
   io.chromatrope.tv.debug/io.chromatrope.tv.FrameDream
 ```
 
-The device name is what shared playback history uses to tell two screens apart. Everything else is
-set in the console, which is a far better place to choose albums than a remote control.
+**It will show a pairing code.** Go back to the console, open **Screens**, check the code matches
+what is on the television, name it and approve — it starts playing within a few seconds. The name is
+what shared playback history uses to tell two screens apart, which is why an administrator chooses
+it rather than the screen. Everything else is set in the console, which is a far better place to
+choose albums than a remote control.
 
 Google TV hardware has blocked third-party screensavers since 2022; there the app is launched as an
 ordinary activity instead. The full story, including which renderer a screen should use and how to
 pin one, is in [tv-client.md](tv-client.md).
 
 **No television?** `http://<immich-host>:8477/frame` is the whole player as its own document. Any
-browser in the house is a photo frame, and an old tablet is a good one.
+browser in the house is a photo frame, and an old tablet is a good one — it shows a code and is
+paired the same way.
 
-## 8. Optional: the house on the photograph
+## 9. Optional: the house on the photograph
 
 Thermostats, lights and Grafana panels in the corners of the frame. Skip this and everything else is
 unaffected — the widgets simply have nothing to show.
