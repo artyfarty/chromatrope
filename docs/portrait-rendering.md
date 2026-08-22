@@ -195,9 +195,34 @@ different things in different albums:
 
 | the album | the partner | why |
 | --- | --- | --- |
-| has a burst cluster containing it | another frame of that moment | two frames of the same instant belong together more than anything else could |
-| is a **collection** (spans years) | the photograph next to it in time | a collection's photographs are only related by being near each other; the neighbour *is* the relation |
-| is an **event** (one afternoon) | any other portrait from it | every photograph in an event is already about the same thing, so the temporal neighbour would only ever be the frame taken four seconds later — which is the burst case again |
+| has a burst cluster containing it | another frame of that moment, if `pair_from_burst` | two frames of the same instant belong together more than anything else could — when they are not the same frame twice, which is the catch below |
+| is a **collection** (spans years) | the photograph next to it in time, or anywhere in the album if `pair_reach` says so | a collection's photographs are only related by being near each other; reaching further is a deliberate collision of two unrelated moments, which is either the charm or the problem depending on the album |
+| is an **event** (one afternoon) | any other portrait from it | every photograph in an event is already about the same thing, so the temporal neighbour would only ever be the frame taken four seconds later — which is the burst case again. Events ignore `pair_reach` for the same reason |
+
+### The burst partner is often the same photograph twice
+
+The most natural-looking option and the most likely to produce two near-identical portraits side by
+side, which reads as a rendering fault rather than a diptych. Both are true, so neither keeping it
+nor dropping it is the answer: it is bounded by `pair_min_distance`, a cosine distance over the
+library's own embeddings, and candidates closer than that to the subject are discarded.
+
+**The threshold was reasoned about, and the reasoning was wrong.** Exact near-duplicates sit around
+0.05, so 0.05 looked obvious. Swept against a fixed plan of the real library:
+
+| `pair_min_distance` | pairs taken within a minute of each other |
+| ---: | ---: |
+| 0 (off) | 5 of 12 |
+| 0.05 | 5 |
+| 0.08 | 5 |
+| **0.15** | **2** |
+| 0.30 | 2 |
+
+A burst of a *portrait session* has real pose variation and lands nearer 0.15, which is why nothing
+below it did anything. 0.15 is the default; 0 turns the check off and saves the query.
+
+Partners are chosen in a second pass, after the slots are settled, because the check needs one
+nearest-neighbour query per pair — about 130 ms for a hundred-and-twenty-slot plan, which is worth
+spending deliberately rather than by accident in the middle of drawing.
 
 The event/collection split is the same `event_spread_days` the sampler weights on, so there is one
 definition of what an album is rather than two that can disagree.

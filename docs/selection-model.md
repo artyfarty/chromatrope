@@ -196,34 +196,37 @@ Two knobs, the same pair the albums have — arithmetic underneath, a person ove
 
 ### Three decisions worth keeping
 
-**Measured against the typical person, not the rarest.** Against the rarest, everybody else looks
-like they should almost never appear and the wall fills with whoever happens to have been
-photographed once. The median is the reference.
+**The median participant sets the scale, and the top of it is a clamp.** Against the most-favoured,
+one participant with a handful of photographs sets the scale for everybody: a single rare face, or a
+library with two landscapes in it, compresses the entire cast into near-invisibility. So anybody at
+or below the typical count is certain and only those above it are damped — which has to be a clamp,
+because rejection sampling has no way to say "more often than always".
 
 **The least damped person in a photograph decides.** The alternative — the most damped, or the
 product of all of them — punishes a group photograph for containing somebody common, when a group
 photograph is exactly how a rare face gets its airtime.
 
-**A photograph of nobody is worth the average of the ones with somebody.** This one was a bug first.
-Rejection sampling can only ever *reduce* a candidate's chances, so damping the common faces while
-leaving landscapes at certainty does not rebalance the people — it quietly empties the wall of them.
-Measured across 300 slots on the real library, before the fix:
+**"No one" is a participant, not an exception.** Photographs with nobody recognised in them are
+counted and weighted like anybody else's, with a card of their own on the Faces tab and a multiplier
+that can be turned to zero. On the reference pool they are 3815 of 5296 assets — 66 % — and a rule
+that evens out the people while leaving the largest group of all untouched is not evening anything
+out.
+
+This took two attempts. The first left landscapes at certainty, which does not rebalance the people
+at all: rejection sampling can only ever *reduce* a candidate's chances, so damping the common faces
+simply emptied the wall of faces. Across 300 slots that took photographs-of-people from 73 to 31
+while leaving the same eight faces in them — the wrong result twice over. The second pinned
+landscapes to the average of the people, which holds the ratio exactly and is a defensible policy,
+but answers a question nobody asked: the point was never people versus landscapes, it is that five
+hundred sessions with one person should not mean that person owns the wall.
+
+Measured across 300 slots with the current arithmetic:
 
 | `face_balance` | slots with people | distinct people | top person's share |
 | ---: | ---: | ---: | ---: |
-| 0 | 73 | 8 | 30.3 % |
-| 0.5 | **31** | 8 | 25.8 % |
-
-The wrong result twice over: fewer people, and still the same few of them. Damping the faceless
-photographs by the same average keeps the ratio where it was, and the setting then does only the
-thing it is named after:
-
-| `face_balance` | slots with people | distinct people | top person's share |
-| ---: | ---: | ---: | ---: |
-| 0 | 73 | 8 | 30.3 % |
-| 0.4 | 70 | 13 | 19.2 % |
-| 0.7 | 72 | 13 | 23.1 % |
-| 1.0 | 62 | 14 | 17.1 % |
+| 0 | 68 | 10 | 23.3 % |
+| 0.4 | 76 | 15 | 24.4 % |
+| 0.8 | 71 | 16 | 20.7 % |
 
 ### Applied as rejection sampling, not as a bucket weight
 
