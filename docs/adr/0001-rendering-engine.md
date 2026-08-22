@@ -1,6 +1,6 @@
 # ADR 0001 — Rendering engine: native scene, web only at the edges
 
-**Status:** accepted, pending confirmation by the M0 device spike (see [../spike-protocol.md](../spike-protocol.md))
+**Status:** accepted, and confirmed by measurement on the target device (2026-08-22)
 **Date:** 2026-08-21
 
 ## Context
@@ -71,8 +71,41 @@ and are drawn by native widgets. WebView is therefore an escape hatch, not a dep
   work as a normal full-screen activity as well as a dream — which also makes it usable on any other
   display.
 
+## Measured on the Shield, 2026-08-22
+
+The spike was run the cheap way round: the browser console's player was pointed at the television
+through a WebView shell, so the web renderer could be measured *as a finished thing* rather than as
+a guess. The same device, the same photographs, 90-second samples during continuous panning.
+
+| | web renderer (WebView) | native (the predecessor app) |
+| --- | ---: | ---: |
+| CPU frame time, p50 | **18 ms** | **5 ms** |
+| p99 | 21 ms | 5 ms |
+| GPU frame time, p50 | **15 ms** | **4 ms** |
+| Missed vsyncs | 0 | 0 |
+| Resident memory | 236 MB | 144 MB |
+
+The display runs at 1920×1080 / 59.94 Hz, so the frame budget is **16.7 ms**. The web renderer sits
+just past it — consistently, without spikes or missed vsyncs, but past it. That is the worst place
+to be for this product specifically: the motion is a slow linear pan, which is the pattern where
+dropped frames are most visible. Native has roughly 3.5× the headroom on identical work.
+
+Retiring the faded-out layer from compositing changed nothing (18 ms before and after), which places
+the cost in animating one full-screen scaled photograph rather than in anything incidental.
+
+**So the decision stands, now on evidence rather than reasoning.** The scene is native.
+
+Two things the spike produced that are worth keeping regardless:
+
+- **The web player is the design surface.** The look — cover-and-pan, vertical reveal for portraits,
+  face bias, captions, widget slots — was developed and argued over in a browser at a fraction of
+  the cost of doing it on a television, and the native renderer now has a working reference to
+  match rather than a description to interpret.
+- **The WebView client works today.** It is a legitimate way to put the product on any screen in the
+  house — an old tablet, a spare monitor — and it stays as that, rather than being thrown away.
+
 ## What would reopen this
 
-Measured evidence from the M0 spike that the native stage cannot hold frame pacing or memory on the
-SHIELD, *and* that a WebView stage can — or a future primary device where the surface is 4K and the
-native decode path becomes the bottleneck instead.
+A primary device where the surface is 4K and the native decode path becomes the bottleneck instead —
+or a WebView that closes a 3.5× gap, which would take a change in the platform rather than in this
+code.
