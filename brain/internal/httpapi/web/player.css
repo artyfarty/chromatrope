@@ -237,6 +237,10 @@
 	#frame .strip .cell {
 		height: 12vh; width: auto; flex: none; border-radius: .5vw; object-fit: cover;
 		background: rgba(255, 255, 255, .06);
+		/* Off-screen cells are laid out but not painted. A rail of forty thumbnails is forty
+		   decoded bitmaps the compositor would otherwise carry the whole time it is open. */
+		content-visibility: auto;
+		contain-intrinsic-size: 16vh 12vh;
 		opacity: .5; border: .25vh solid transparent; transition: opacity .15s, transform .15s;
 	}
 	#frame .strip .cell.on {

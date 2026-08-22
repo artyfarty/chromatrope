@@ -1071,7 +1071,7 @@ async function openStrip() {
 	let data;
 	try {
 		data = await api(`/api/strip?source=${encodeURIComponent(slot.source_key)}` +
-		                 `&asset_id=${encodeURIComponent(slot.asset_id)}&n=60`);
+		                 `&asset_id=${encodeURIComponent(slot.asset_id)}&n=40`);
 	} catch {
 		return false;
 	}
@@ -1132,7 +1132,8 @@ function buildStrip() {
 	// dimensions; there is no reason to wait for the bytes to find out.
 	$('frame-strip').innerHTML =
 		`<div class="rail">${strip.frames.map((f) =>
-			`<img class="cell" style="aspect-ratio:${f.width || 3}/${f.height || 2}"
+			`<img class="cell" loading="lazy" decoding="async"
+			      style="aspect-ratio:${f.width || 3}/${f.height || 2}"
 			      src="${f.media.thumbnail}" alt="">`).join('')}</div>
 		 <div class="strip-meta"></div>`;
 	$('frame-strip').classList.add('on');
@@ -1142,16 +1143,24 @@ function renderStrip(animate = true) {
 	const strip = frame.strip;
 	const el = $('frame-strip');
 
-	// The photograph itself follows the strip, still and whole: a Ken Burns pan across something
-	// somebody is deliberately looking at would be fighting them.
 	const at = strip.frames[strip.at];
-	frameRender({
+
+	// The rail answers the key immediately; the photograph catches up when the hand stops.
+	//
+	// Each big frame is a preview-sized image fetched, decoded and cross-faded across two
+	// full-screen layers. Holding the arrow otherwise starts one of those per press and the
+	// television spends the whole sweep compositing pictures nobody looked at — which is what makes
+	// scrolling feel heavy while the thumbnails themselves are 11 kB each.
+	clearTimeout(frame.stripRender);
+	const show = () => frameRender({
 		...at,
 		source: frame.current.source,
 		source_key: frame.current.source_key,
 		city: frame.current.city,
 		country: frame.current.country,
 	}, { still: true });
+	if (animate) frame.stripRender = setTimeout(show, 180);
+	else show();
 
 	const cells = el.querySelectorAll('.cell');
 	cells.forEach((cell, i) => cell.classList.toggle('on', i === strip.at));
