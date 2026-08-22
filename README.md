@@ -27,7 +27,10 @@ A portrait on a landscape screen is either a column between two margins or a cro
 itself. So it is scaled until it covers, and revealed over the length of the slot — the whole
 photograph, seen exactly once. The travel is the overflow itself, not an arbitrary percentage.
 
-![A portrait covered and revealed top to bottom over one slot](assets/media/pan.webp)
+![A portrait being revealed downward, at the speed it actually happens](assets/media/pan.webp)
+
+*Three seconds out of a forty-five-second slot, at the speed it actually happens. It is supposed to
+be slow enough that nobody catches it moving.*
 
 - **Aim the pan at a face**, at the start or the end of it, over as much or as little of the
   photograph as you like. Face boxes arrive already normalised: Immich's live in a different
@@ -44,6 +47,9 @@ From the same moment, the neighbour in time, or anywhere in the album — pannin
 directions, so it reads as two photographs rather than one wide one sliding past.
 
 ![Two portraits side by side, panning in opposite directions](assets/media/pair.webp)
+
+*A whole slot this time, at fifteen times the speed — otherwise there is nothing to see, which is
+rather the point of the one above.*
 
 Three modes: never, only where one photograph could not have filled the screen on its own, or that
 plus a probability. A partner the embeddings say is a near-duplicate is refused, because two

@@ -47,7 +47,7 @@ SETTLE_MS = 3_000
 # Animations are shown small and smooth rather than large and steppy. What they are of is motion —
 # a pan, two portraits drifting apart — and at a given file size the eye takes twenty frames a
 # second over more pixels every time. The stills stay large, because a still is about detail.
-ANIM_WIDTH = 600
+ANIM_WIDTH = 560
 ANIM_MS = 50
 
 
@@ -150,9 +150,12 @@ def animate(url: str, moments, out: str, width: int = ANIM_WIDTH, ms_per_frame: 
     if duplicates:
         print(f"  {out}: {duplicates} identical consecutive frames", flush=True)
 
+    # A clip of something moving half a pixel per frame is mostly re-encoded sensor noise, and the
+    # encoder settings barely touch it — 929 kB down to 885 for the whole range of them. Length and
+    # width are the only real levers, so these are set for quality and the clips are kept short.
     OUT.mkdir(parents=True, exist_ok=True)
     captured[0].save(OUT / out, save_all=True, append_images=captured[1:],
-                     duration=ms_per_frame, loop=0, quality=62, method=4)
+                     duration=ms_per_frame, loop=0, quality=55, method=6, minimize_size=True)
     print(f"→ {out}  {width}px  {len(captured)} frames  "
           f"{(OUT / out).stat().st_size // 1024} kB")
 
@@ -182,11 +185,21 @@ def main():
     # Every frame is the same short browser run, seeked to a different point in the transition. The
     # obvious way round — one long run per frame, letting virtual time carry the pan there — was
     # what the first version did, and it stuttered: see the note beside `seek` in serve.py.
+    # Sampled a frame's length apart, so it plays back at exactly the speed it happens — three
+    # seconds out of the middle of a forty-five-second slot, rather than the whole journey.
+    #
+    # Compressing the lot into three seconds was the obvious thing and it lied about the one
+    # property that matters: this is a photo frame, and the pan is meant to be slow enough that
+    # nobody catches it moving. There is no reason to show all of a journey whose whole point is
+    # that you cannot see it happening.
     if want("pan"):
-        animate(f"{base}/frame?scene=pan", [f"seek={t}" for t in range(0, 45_000, 750)],
-                "pan.webp")
+        start = 18_000
+        animate(f"{base}/frame?scene=pan",
+                [f"seek={t}" for t in range(start, start + 60 * ANIM_MS, ANIM_MS)], "pan.webp")
 
-    # Two portraits, side by side, travelling in opposite directions.
+    # The pair is the exception: what it is of is the two of them travelling *apart*, and five
+    # seconds of that is two portraits standing still. So this one is the whole slot, and the
+    # README says so.
     if want("pair"):
         animate(f"{base}/frame?scene=pair", [f"seek={t}" for t in range(0, 45_000, 750)],
                 "pair.webp")
