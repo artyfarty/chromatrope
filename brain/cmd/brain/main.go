@@ -222,6 +222,12 @@ func serve(ctx context.Context, cfg *config.Config, addr string) error {
 	watcher := hass.NewWatcher(hass.New(hassSet.Client()),
 		time.Duration(cfg.HASS.PollInterval), api.PublishWidgets)
 	api.WithHomeAssistant(watcher, hassSet)
+
+	if link, err := httpapi.LoadImmichLink(ctx, hist); err != nil {
+		return err
+	} else if link != "" {
+		api.WithImmichLink(link)
+	}
 	go watcher.Run(ctx)
 	if hassSet.Configured() {
 		slog.Info("home assistant configured", "url", hassSet.BaseURL,

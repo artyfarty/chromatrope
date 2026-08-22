@@ -37,6 +37,10 @@ const frame = {
 	// Widget values as the brain last reported them, what the remote has just asked for and the
 	// brain has not confirmed yet, and the outbound commands waiting for a hand to stop moving.
 	widgets: { tiles: {} }, pending: {}, commands: {},
+	// What has been said about photographs, so the menu can offer to take it back.
+	verdicts: {},
+	// The two things that can be modal over the photograph.
+	menu: null, strip: null,
 	// Where each light's scene cursor is sitting. Home Assistant does not record which scene is
 	// active, so this is the frame's own memory of where somebody has stepped to.
 	scenes: {},
@@ -83,6 +87,9 @@ async function frameStart() {
 		throw err;
 	}
 	frame.slots = plan.slots;
+	for (const slot of plan.slots) {
+		if (slot.verdict) frame.verdicts[slot.asset_id] = slot.verdict;
+	}
 	// A screen that finds the brain now serves a different player reloads into it. Recorded on the
 	// first plan and compared on every one after, so a deployment reaches a television by itself.
 	if (!frame.renderer) frame.renderer = plan.renderer;
@@ -237,14 +244,18 @@ function frameNext(step) {
 	if (upcoming) new Image().src = upcoming.media.preview;
 }
 
-function frameRender(slot) {
+function frameRender(slot, opts = {}) {
 	const f = frame.settings;
 	const el = frame.layer ? $('layer-b') : $('layer-a');
 	const other = frame.layer ? $('layer-a') : $('layer-b');
 	frame.layer ^= 1;
 
 	const url = slot.media.preview;
-	const move = planMotion(slot, f);
+	// A photograph somebody is deliberately looking at holds still: a Ken Burns pan across the frame
+	// they just stepped onto in the filmstrip would be fighting them for control of it.
+	const move = opts.still
+		? { from: 'none', to: 'none', seconds: 0, fills: false }
+		: planMotion(slot, f);
 
 	el.innerHTML = `
 		${f.backdrop === 'blur' && !move.fills ? `<div class="backdrop" style="background-image:url('${url}')"></div>` : ''}
@@ -674,12 +685,17 @@ function widgetByID(id) {
 function frameKey(name) {
 	if (!frame.on) return false;
 
+	// The menu and the filmstrip are modal over the photograph and take the pad first.
+	if (frame.menu) return menuKey(name);
+	if (frame.strip) return stripKey(name);
+
 	if (!frame.interactive) {
 		switch (name) {
-			case 'up': case 'down': return enterFocus();
+			case 'up': return enterFocus();
+			case 'down': openStrip(); return true;
 			case 'right': frameNext(1); return true;
 			case 'left': frameNext(-1); return true;
-			case 'ok': framePause(); return true;
+			case 'ok': openMenu(); return true;
 			default: return false;
 		}
 	}
@@ -719,10 +735,10 @@ function leaveFocus() {
 	host('setInteractive', false);
 }
 
-// Walking away is how this mode ends most of the time: nobody presses Back on a photo frame.
-function nudgeIdle() {
+// Walking away is how these modes end most of the time: nobody presses Back on a photo frame.
+function nudgeIdle(onIdle = leaveFocus) {
 	clearTimeout(frame.idle);
-	frame.idle = setTimeout(leaveFocus, FOCUS_IDLE_MS);
+	frame.idle = setTimeout(onIdle, FOCUS_IDLE_MS);
 }
 
 function moveFocus(step) {
@@ -844,6 +860,21 @@ function sceneCursor(t) {
 	if (held !== undefined && held < t.scenes.length && looksLike(t.scenes[held], t)) return held;
 	delete frame.scenes[t.entity];
 
+	// The scene that was run most recently and still fits what the lamp is doing. This is the only
+	// thing that can separate two scenes which leave a light looking identical — colour and
+	// brightness cannot, by definition — and Home Assistant gives it away for free in the scene
+	// entity's own state.
+	let latest = -1;
+	let latestAt = '';
+	t.scenes.forEach((s, i) => {
+		if (!s.activated_at || !looksLike(s, t)) return;
+		if (s.activated_at > latestAt) {
+			latestAt = s.activated_at;
+			latest = i;
+		}
+	});
+	if (latest >= 0) return latest;
+
 	const lit = !!t.on;
 	const want = lit ? rgbOf(t.colour) : null;
 	let best = -1;
@@ -938,6 +969,185 @@ function toggleFocused() {
 	// A toggle is one press with one meaning, so it goes out at once rather than being debounced
 	// like a value somebody is dialling in.
 	queueCommand(w.entity, { entity: w.entity, action: 'toggle' }, 0);
+}
+
+// ---- what to do about this photograph ------------------------------------
+//
+// The centre key used to pause. Pausing is a thing a slideshow does; it is not a thing anybody
+// reaches for a remote to ask for. What people actually want, sitting in front of a photograph they
+// have an opinion about, is to say the opinion — so the centre key opens a short menu instead, and
+// pausing lives in it.
+
+const MENU = [
+	{ id: 'like', label: 'Like', glyph: '♥',
+	  hint: 'remembered; nothing else, for now' },
+	{ id: 'dislike', label: 'Never again', glyph: '⊘',
+	  hint: 'off every frame in the house, immediately' },
+	{ id: 'pause', label: 'Pause', glyph: '❙❙', hint: 'hold this photograph' },
+];
+
+function openMenu() {
+	if (!frame.current) return;
+	frame.menu = { at: 0, verdict: frame.verdicts[frame.current.asset_id] || null };
+	renderMenu();
+	host('setInteractive', true);
+	nudgeIdle(exitOverlays);
+}
+
+function closeMenu() {
+	frame.menu = null;
+	$('frame-menu').classList.remove('on');
+	clearTimeout(frame.idle);
+	if (!frame.interactive) host('setInteractive', false);
+}
+
+function menuKey(name) {
+	nudgeIdle(exitOverlays);
+	switch (name) {
+		case 'up': frame.menu.at = (frame.menu.at + MENU.length - 1) % MENU.length; break;
+		case 'down': frame.menu.at = (frame.menu.at + 1) % MENU.length; break;
+		case 'back': closeMenu(); return true;
+		case 'ok': return chooseMenu();
+		default: return true;
+	}
+	renderMenu();
+	return true;
+}
+
+function chooseMenu() {
+	const item = MENU[frame.menu.at];
+	if (item.id === 'pause') {
+		closeMenu();
+		framePause();
+		return true;
+	}
+
+	const slot = frame.current;
+	// Pressing the same verdict again takes it back. A remote has no other way to undo, and a
+	// dislike that cannot be undone is a dislike people are careful about pressing.
+	const already = frame.verdicts[slot.asset_id] === item.id;
+	const verdict = already ? 'none' : item.id;
+	frame.verdicts[slot.asset_id] = already ? null : item.id;
+
+	api('/api/verdict', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ asset_id: slot.asset_id, verdict, device: deviceName() }),
+	}).catch((err) => console.warn('verdict failed', err));
+
+	closeMenu();
+	// A photograph just thrown out should not still be on the wall while the frame congratulates
+	// itself. Move on; a like has no reason to disturb anything.
+	if (verdict === 'dislike') frameNext(1);
+	return true;
+}
+
+function renderMenu() {
+	const el = $('frame-menu');
+	const held = frame.verdicts[frame.current.asset_id];
+	el.innerHTML = MENU.map((item, i) => `
+		<div class="item ${i === frame.menu.at ? 'on' : ''} ${held === item.id ? 'held' : ''}">
+			<span class="glyph">${item.glyph}</span>
+			<span class="what"><b>${escapeHTML(held === item.id ? 'Undo ' + item.label.toLowerCase()
+			                                                    : item.label)}</b>
+				<i>${escapeHTML(item.hint)}</i></span>
+		</div>`).join('');
+	el.classList.add('on');
+}
+
+// ---- the filmstrip -------------------------------------------------------
+//
+// What else was there. The slideshow is a curated sequence drawn from everywhere; this is the album
+// the photograph came from, in the order it happened — including every burst frame the clustering
+// collapsed into one slot, which is the only place they can be seen at all.
+//
+// It browses the source, not the plan: the arrows move along the afternoon rather than to whatever
+// the sampler picked next.
+
+async function openStrip() {
+	const slot = frame.current;
+	if (!slot || !slot.source_key) return false;
+
+	let data;
+	try {
+		data = await api(`/api/strip?source=${encodeURIComponent(slot.source_key)}` +
+		                 `&asset_id=${encodeURIComponent(slot.asset_id)}&n=60`);
+	} catch {
+		return false;
+	}
+	if (!data.frames.length) return false;
+
+	// The slideshow holds still while somebody is reading along a shelf. Elsewhere it deliberately
+	// keeps running — but here the photograph on screen *is* what the pad is moving, and having it
+	// change underneath would make the strip impossible to use.
+	clearTimeout(frame.timer);
+	frame.strip = { frames: data.frames, at: data.at, from: frame.i };
+	renderStrip();
+	host('setInteractive', true);
+	nudgeIdle(exitOverlays);
+	return true;
+}
+
+function closeStrip() {
+	if (!frame.strip) return;
+	// Back to the photograph the slideshow was on, and back to its clock.
+	const returning = frame.strip.from;
+	frame.strip = null;
+	$('frame-strip').classList.remove('on');
+	clearTimeout(frame.idle);
+	if (!frame.interactive) host('setInteractive', false);
+
+	frame.i = returning - 1;
+	frameNext(1);
+}
+
+function stripKey(name) {
+	nudgeIdle(exitOverlays);
+	const strip = frame.strip;
+	switch (name) {
+		case 'left': strip.at = Math.max(0, strip.at - 1); break;
+		case 'right': strip.at = Math.min(strip.frames.length - 1, strip.at + 1); break;
+		case 'back': case 'down': closeStrip(); return true;
+		case 'up': case 'ok': return true;
+		default: return true;
+	}
+	renderStrip();
+	return true;
+}
+
+function renderStrip() {
+	const strip = frame.strip;
+	const el = $('frame-strip');
+
+	// The photograph itself follows the strip, still and whole: a Ken Burns pan across something
+	// somebody is deliberately looking at would be fighting them.
+	const at = strip.frames[strip.at];
+	frameRender({
+		...at,
+		source: frame.current.source,
+		source_key: frame.current.source_key,
+		city: frame.current.city,
+		country: frame.current.country,
+	}, { still: true });
+
+	el.innerHTML = `<div class="rail">${strip.frames.map((f, i) =>
+		`<img class="cell ${i === strip.at ? 'on' : ''}" src="${f.media.thumbnail}" alt="">`
+	).join('')}</div>
+		<div class="strip-meta">${escapeHTML(frame.current.source)} ·
+			${strip.at + 1} of ${strip.frames.length} ·
+			${escapeHTML(String(at.taken_at || '').slice(0, 10))}</div>`;
+	el.classList.add('on');
+
+	// Keep the selected cell in the middle rather than letting it walk off the end.
+	const cell = el.querySelector('.cell.on');
+	if (cell) cell.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+}
+
+// Both overlays share one idle timer, and leaving means leaving whichever is open.
+function exitOverlays() {
+	if (frame.menu) closeMenu();
+	if (frame.strip) closeStrip();
+	leaveFocus();
 }
 
 // The Android shell, when there is one. It needs to know whether the page is using the pad, so that

@@ -102,8 +102,11 @@ func (b Bucket) Assets() int {
 // A Pick is one slot's worth of decision, carrying enough context for the client to label it and
 // for a human to understand why it happened.
 type Pick struct {
-	Asset       immich.Asset
-	Bucket      string
+	Asset  immich.Asset
+	Bucket string
+	// BucketKey identifies the bucket rather than naming it: an album id, or the pool name. Two
+	// albums can share a display name, and the frame's filmstrip has to ask for the right one.
+	BucketKey   string
 	Kind        immich.Pool
 	ClusterSize int
 	Weight      float64
@@ -242,6 +245,7 @@ func (s *Sampler) Next() (Pick, bool) {
 		pick = Pick{
 			Asset:       cluster.Representative(s.rng),
 			Bucket:      b.Name,
+			BucketKey:   b.Key,
 			Kind:        b.Kind,
 			ClusterSize: cluster.Size(),
 			Weight:      b.Weight,

@@ -385,6 +385,7 @@
 			<button data-tab="albums">Albums</button>
 			<button data-tab="overlay">Overlay</button>
 			<button data-tab="buckets">Weights</button>
+			<button data-tab="verdicts">Kept &amp; binned</button>
 		</div>
 		<div id="notices"></div>
 		<div id="panel"></div>
@@ -396,6 +397,8 @@
 	<div class="layer" id="layer-b"></div>
 	<div id="frame-chrome"></div>
 	<div class="hud" id="frame-hud"></div>
+	<div class="menu" id="frame-menu"></div>
+	<div class="strip" id="frame-strip"></div>
 	<div class="keys" id="frame-keys">
 		<span><b>↑↓</b> widget</span>
 		<span><b>←→</b> <span data-arrows>adjust</span></span>
@@ -1155,11 +1158,82 @@ async function showBuckets() {
 	previewShares();
 }
 
+// What somebody said about a photograph from the sofa. Two lists rather than one: they are answers
+// to different questions — "what did I throw out, and should any of it go back" against "what am I
+// pleased to see" — and a single mixed list answers neither.
+async function showVerdicts() {
+	const all = await api('/api/verdicts');
+	const link = (await api('/api/immich')).public_url || '';
+	const binned = all.filter((v) => v.verdict === 'dislike');
+	const kept = all.filter((v) => v.verdict === 'like');
+
+	const card = (v) => {
+		const img = state.mediaOK
+			? `<img loading="lazy" src="${v.thumbnail}" alt="">`
+			: `<div class="missing">no media</div>`;
+		const inner = `<div class="frame">${img}
+				${v.in_pool ? '' : '<div class="badge">not in the pool</div>'}</div>
+			<div class="meta">
+				<div class="sub"><span>${escapeHTML(String(v.at).slice(0, 10))}</span>
+					<span>${escapeHTML([v.city, v.country].filter(Boolean).join(', '))}</span></div>
+			</div>`;
+		// Straight through to Immich, because the useful next step for a binned photograph is almost
+		// always something only Immich can do: archive it, delete it, fix its date.
+		return v.immich
+			? `<a class="card" href="${v.immich}" target="_blank" rel="noreferrer"
+			      data-verdict-card="${v.asset_id}">${inner}</a>`
+			: `<div class="card" data-verdict-card="${v.asset_id}">${inner}</div>`;
+	};
+
+	const section = (title, list, note) => `
+		<h2 style="margin-top:22px">${title} — ${list.length}</h2>
+		${list.length ? `<div class="grid">${list.map(card).join('')}</div>`
+			: `<div class="hint">${note}</div>`}`;
+
+	$('panel').innerHTML = `
+		<div class="hass-setup">
+			<div class="fields">
+				<label>
+					<div class="label-row"><span>Immich address, for the links below</span></div>
+					<input type="text" id="immich-url" placeholder="http://immich.local:2283"
+					       value="${escapeHTML(link)}">
+				</label>
+				<button id="immich-save">Save</button>
+			</div>
+			<div class="hint">Where <em>your browser</em> reaches Immich, which is not necessarily
+			where the brain does — a sidecar talks to the database and the disk and may never have
+			been told a URL at all.</div>
+		</div>
+		${section('Binned', binned,
+			'Nothing thrown out yet. Press OK on a photograph you would rather not see again.')}
+		${section('Kept', kept, 'Nothing kept yet.')}`;
+}
+
+async function saveImmichLink() {
+	const btn = $('immich-save');
+	btn.disabled = true;
+	try {
+		await api('/api/immich', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ public_url: $('immich-url').value }),
+		});
+		await showVerdicts();
+		notice('');
+	} catch (err) {
+		notice(err.message, true);
+	} finally {
+		const again = $('immich-save');
+		if (again) again.disabled = false;
+	}
+}
+
 async function render() {
 	if (state.busy) return;
 	state.busy = true;
 	try {
-		await ({ plan: showPlan, albums: showAlbums, overlay: showOverlay, buckets: showBuckets })[state.tab]();
+		await ({ plan: showPlan, albums: showAlbums, overlay: showOverlay,
+		         buckets: showBuckets, verdicts: showVerdicts })[state.tab]();
 		if (state.mediaOK) notice('');
 	} catch (err) {
 		notice(err.message, true);
@@ -1206,6 +1280,7 @@ $('panel').addEventListener('click', (e) => {
 		return;
 	}
 	if (state.tab === 'overlay') onOverlayClick(e);
+	if (state.tab === 'verdicts' && e.target.id === 'immich-save') saveImmichLink();
 });
 $('panel').addEventListener('change', onOverlayEdit);
 $('panel').addEventListener('input', onOverlayEdit);

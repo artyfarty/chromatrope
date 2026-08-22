@@ -29,7 +29,10 @@ type slot struct {
 	// Source is what the frame shows as a label: the album a photo came from, or the pool that
 	// qualified it.
 	Source string `json:"source"`
-	Pool   string `json:"pool"`
+	// SourceKey identifies that source rather than naming it — an album id, or the pool name. The
+	// filmstrip asks for neighbours by it; two albums can share a display name.
+	SourceKey string `json:"source_key"`
+	Pool      string `json:"pool"`
 	// Burst is how many near-identical frames this moment stood in for. A frame may want to hint at
 	// it; a person tuning the model definitely wants to see it.
 	Burst int `json:"burst"`
@@ -52,6 +55,10 @@ type slot struct {
 	Faces []face `json:"faces,omitempty"`
 
 	Media mediaURLs `json:"media"`
+
+	// Verdict is what somebody has already said about this photograph, so the frame's menu can offer
+	// to take it back rather than only to say it again.
+	Verdict string `json:"verdict,omitempty"`
 
 	// Why explains the choice. A slideshow that shows an unexpected photo is impossible to argue
 	// with unless it can say how likely that source was and what it turned down first.
@@ -84,16 +91,17 @@ type mediaURLs struct {
 }
 
 type diagnostics struct {
-	PoolAssets      int    `json:"pool_assets"`
-	Buckets         int    `json:"buckets"`
-	Moments         int    `json:"moments"`
-	ExcludedRecent  int    `json:"excluded_recent"`
-	ExcludedSimilar int    `json:"excluded_similar"`
-	DropDuplicates  int    `json:"dropped_duplicates"`
-	DropScreenshots int    `json:"dropped_screenshots"`
-	DistinctSources int    `json:"distinct_sources"`
-	Seed            uint64 `json:"seed"`
-	LibraryAgeMs    int64  `json:"library_age_ms"`
+	PoolAssets       int    `json:"pool_assets"`
+	Buckets          int    `json:"buckets"`
+	Moments          int    `json:"moments"`
+	ExcludedRecent   int    `json:"excluded_recent"`
+	ExcludedSimilar  int    `json:"excluded_similar"`
+	ExcludedDisliked int    `json:"excluded_disliked"`
+	DropDuplicates   int    `json:"dropped_duplicates"`
+	DropScreenshots  int    `json:"dropped_screenshots"`
+	DistinctSources  int    `json:"distinct_sources"`
+	Seed             uint64 `json:"seed"`
+	LibraryAgeMs     int64  `json:"library_age_ms"`
 
 	Timings map[string]int64 `json:"timings_ms"`
 }
@@ -105,16 +113,17 @@ func planDTO(slots []playlist.Slot, diag playlist.Diagnostics, frame config.Fram
 		Frame:    frame,
 		Slots:    make([]slot, 0, len(slots)),
 		Diag: diagnostics{
-			PoolAssets:      diag.PoolAssets,
-			Buckets:         diag.Buckets,
-			Moments:         diag.Moments,
-			ExcludedRecent:  diag.ExcludedRecent,
-			ExcludedSimilar: diag.ExcludedSimilar,
-			DropDuplicates:  diag.DroppedDuplicates,
-			DropScreenshots: diag.DroppedScreenshots,
-			DistinctSources: diag.DistinctSources,
-			Seed:            diag.Seed,
-			LibraryAgeMs:    diag.LibraryAge.Milliseconds(),
+			PoolAssets:       diag.PoolAssets,
+			Buckets:          diag.Buckets,
+			Moments:          diag.Moments,
+			ExcludedRecent:   diag.ExcludedRecent,
+			ExcludedSimilar:  diag.ExcludedSimilar,
+			ExcludedDisliked: diag.ExcludedDisliked,
+			DropDuplicates:   diag.DroppedDuplicates,
+			DropScreenshots:  diag.DroppedScreenshots,
+			DistinctSources:  diag.DistinctSources,
+			Seed:             diag.Seed,
+			LibraryAgeMs:     diag.LibraryAge.Milliseconds(),
 			Timings: map[string]int64{
 				"library":    diag.LibraryTime.Milliseconds(),
 				"history":    diag.HistoryTime.Milliseconds(),
@@ -130,6 +139,7 @@ func planDTO(slots []playlist.Slot, diag playlist.Diagnostics, frame config.Fram
 		item := slot{
 			AssetID:   s.Asset.ID,
 			Source:    s.Source,
+			SourceKey: s.SourceKey,
 			Pool:      string(s.Pool),
 			Burst:     s.Burst,
 			TakenAt:   s.Asset.TakenAt,
@@ -139,6 +149,7 @@ func planDTO(slots []playlist.Slot, diag playlist.Diagnostics, frame config.Fram
 			Height:    s.Asset.Height,
 			Portrait:  s.Asset.IsPortrait(),
 			ThumbHash: encodeThumbHash(s.Asset.ThumbHash),
+			Verdict:   s.Verdict,
 			Media: mediaURLs{
 				Preview:   "/media/" + s.Asset.ID + "?size=preview",
 				Thumbnail: "/media/" + s.Asset.ID + "?size=thumbnail",

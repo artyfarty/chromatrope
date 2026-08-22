@@ -239,9 +239,9 @@ func FrameDefaults() Frame {
 		// Nothing behind the widgets by default. The photograph is the product; a panel over it is
 		// a thing to reach for when a particular wall needs it, not the starting point.
 		WidgetBackground: 0,
-		ShowSource:     true,
-		ShowDate:       true,
-		ShowPlace:      true,
+		ShowSource:       true,
+		ShowDate:         true,
+		ShowPlace:        true,
 		Widgets: []Widget{
 			{ID: "caption", Type: "caption", Slot: "bottom-left", Scale: 1},
 			{ID: "clock", Type: "clock", Slot: "top-right", Scale: 1},

@@ -121,8 +121,12 @@
 	                    border-radius: 50%; flex: none; background: var(--mark, #6b7280);
 	                    box-shadow: 0 0 calc(var(--tile-w) * .05) var(--mark, transparent); }
 	/* The marker for something actually working right now. A radiator that has reached its setpoint
-	   and a radiator that is switched off read identically on a wall; they must not here. */
-	#frame .tile.active .dot { animation: chroma-pulse 2.6s ease-in-out infinite; }
+	   and a radiator that is switched off read identically on a wall; they must not here.
+
+	   Only on a thermostat. A lit lamp is already saying it is on — by being a coloured dot, and by
+	   the room being lit — so a pulse there is an animation in the corner of a photograph that
+	   carries no information at all. */
+	#frame .tile.climate.active .dot { animation: chroma-pulse 2.6s ease-in-out infinite; }
 	@keyframes chroma-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 	#frame .tile .nums { display: flex; align-items: baseline; gap: calc(var(--tile-w) * .05);
 	                     line-height: 1; }
@@ -190,3 +194,48 @@
 
 	/* The arrows name what they do to the focused widget, and go quiet where they do nothing. */
 	#frame .keys.inert span:nth-child(2) { opacity: .4; }
+
+	/* The action menu. Reached with the centre key, which used to pause — a thing a slideshow does
+	   rather than a thing anybody picks up a remote to ask for. */
+	#frame .menu {
+		position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+		display: none; flex-direction: column; gap: .8vh; min-width: 34vw;
+		background: rgba(9, 9, 13, .82); backdrop-filter: blur(1.2vw);
+		border: 1px solid rgba(255, 255, 255, .1); border-radius: 1.2vw;
+		padding: 1.6vh 1.4vw; box-shadow: 0 2vh 6vh rgba(0, 0, 0, .6);
+	}
+	#frame .menu.on { display: flex; }
+	#frame .menu .item {
+		display: flex; align-items: center; gap: 1.2vw;
+		padding: 1.1vh 1.2vw; border-radius: .8vw; border: 1px solid transparent;
+	}
+	#frame .menu .item.on { background: rgba(255, 255, 255, .1); border-color: var(--accent); }
+	#frame .menu .item.held .glyph { color: var(--accent); }
+	#frame .menu .glyph { font-size: 3.2vh; width: 3.4vh; text-align: center; opacity: .85; }
+	#frame .menu .what { display: flex; flex-direction: column; line-height: 1.25; }
+	#frame .menu .what b { font-size: 2.4vh; font-weight: 600; }
+	#frame .menu .what i { font-size: 1.5vh; font-style: normal; opacity: .6; }
+
+	/* The filmstrip: what else was there, in the source this photograph came from. */
+	#frame .strip {
+		position: absolute; left: 0; right: 0; bottom: 0; display: none;
+		padding: 1.4vh 0 1.8vh;
+		background: linear-gradient(to top, rgba(0, 0, 0, .82), rgba(0, 0, 0, 0));
+	}
+	#frame .strip.on { display: block; }
+	#frame .strip .rail {
+		display: flex; gap: .8vw; overflow-x: auto; padding: .6vh 3vw;
+		scrollbar-width: none;
+	}
+	#frame .strip .rail::-webkit-scrollbar { display: none; }
+	#frame .strip .cell {
+		height: 12vh; width: auto; flex: none; border-radius: .5vw; object-fit: cover;
+		opacity: .5; border: .25vh solid transparent; transition: opacity .15s, transform .15s;
+	}
+	#frame .strip .cell.on {
+		opacity: 1; border-color: var(--accent); transform: scale(1.08);
+	}
+	#frame .strip .strip-meta {
+		text-align: center; font-size: 1.5vh; opacity: .75; margin-top: .8vh;
+		text-shadow: 0 2px 12px rgba(0, 0, 0, .9);
+	}

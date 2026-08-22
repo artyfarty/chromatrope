@@ -38,6 +38,7 @@ type Watcher struct {
 	scenes     map[string][]Scene
 	sceneCfg   map[string]sceneConfig
 	sceneAt    time.Time
+	sceneRun   map[string]time.Time
 
 	wake     chan struct{}
 	onChange func()
@@ -225,6 +226,11 @@ func (w *Watcher) poll(ctx context.Context) {
 		return
 	}
 
+	// The scenes belonging to the watched lights are read too, for their activation timestamps. They
+	// are not shown anywhere; they are how the frame knows which scene a lamp is currently wearing
+	// when two of them make it look the same.
+	scenes := w.sceneEntities()
+
 	// Concurrently, because one unreachable entity must not hold up the rest: a sequential pass
 	// through six entities behind a ten-second timeout can outlive several poll intervals.
 	type result struct {
@@ -232,6 +238,7 @@ func (w *Watcher) poll(ctx context.Context) {
 		err  error
 	}
 	results := make([]result, len(want))
+	runs := make([]time.Time, len(scenes))
 	var wg sync.WaitGroup
 	for i, id := range want {
 		wg.Add(1)
@@ -242,12 +249,40 @@ func (w *Watcher) poll(ctx context.Context) {
 				results[i] = result{tile: Unavailable(id), err: err}
 				return
 			}
-			tile := Read(state)
-			tile.Scenes = w.sceneList(id)
-			results[i] = result{tile: tile}
+			results[i] = result{tile: Read(state)}
+		}()
+	}
+	for i, id := range scenes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			state, err := client.State(ctx, id)
+			if err != nil {
+				return
+			}
+			// A scene's state is the moment it was last run, or "unknown" if it never has been.
+			if at, err := time.Parse(time.RFC3339, state.State); err == nil {
+				runs[i] = at
+			}
 		}()
 	}
 	wg.Wait()
+
+	found := map[string]time.Time{}
+	for i, at := range runs {
+		if !at.IsZero() {
+			found[scenes[i]] = at
+		}
+	}
+	if len(found) > 0 {
+		w.noteSceneRuns(found)
+	}
+	// Attached after the scene timestamps are in, so a tile never carries a stamp from last poll.
+	for i := range results {
+		if results[i].tile.Domain == "light" {
+			results[i].tile.Scenes = w.sceneList(results[i].tile.Entity)
+		}
+	}
 
 	if ctx.Err() != nil {
 		return

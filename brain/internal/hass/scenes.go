@@ -23,6 +23,14 @@ type Scene struct {
 	// TurnsOn distinguishes "this scene makes the light red" from "this scene turns everything off",
 	// which is otherwise a guess from the name.
 	TurnsOn bool `json:"turns_on"`
+	// ActivatedAt is when this scene was last turned on, which is the one fact that settles which
+	// scene a light is currently showing. Two scenes can leave a lamp looking identical — colour and
+	// brightness then cannot tell them apart at all — but only one of them was the last to be run.
+	//
+	// Home Assistant gives this away for free: a scene entity's *state* is the timestamp of its last
+	// activation. It costs one small request per scene per poll to keep fresh, which is why the
+	// scene entities are watched alongside the widgets rather than only indexed every five minutes.
+	ActivatedAt *time.Time `json:"activated_at,omitempty"`
 }
 
 // Finding a light's scenes takes two different sources, because neither alone is enough.
@@ -162,9 +170,54 @@ func sceneColour(target sceneConfigEntity) string {
 	return ""
 }
 
-// sceneList returns the cached scenes for a light.
+// sceneList returns the cached scenes for a light, stamped with when each was last activated.
 func (w *Watcher) sceneList(light string) []Scene {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	return w.scenes[light]
+
+	scenes := w.scenes[light]
+	if len(scenes) == 0 {
+		return nil
+	}
+	out := make([]Scene, len(scenes))
+	copy(out, scenes)
+	for i := range out {
+		if at, known := w.sceneRun[out[i].Entity]; known {
+			run := at
+			out[i].ActivatedAt = &run
+		}
+	}
+	return out
+}
+
+// sceneEntities is every scene entity worth watching: the ones belonging to lights whose widgets
+// offer scenes. Polled with the widgets, because "which scene is on" changes when somebody presses
+// something and is stale the moment it is.
+func (w *Watcher) sceneEntities() []string {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+
+	seen := map[string]bool{}
+	out := []string{}
+	for _, light := range w.wantScenes {
+		for _, s := range w.scenes[light] {
+			if !seen[s.Entity] {
+				seen[s.Entity] = true
+				out = append(out, s.Entity)
+			}
+		}
+	}
+	return out
+}
+
+// noteSceneRuns records when each scene was last activated, from its own state.
+func (w *Watcher) noteSceneRuns(runs map[string]time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.sceneRun == nil {
+		w.sceneRun = map[string]time.Time{}
+	}
+	for entity, at := range runs {
+		w.sceneRun[entity] = at
+	}
 }

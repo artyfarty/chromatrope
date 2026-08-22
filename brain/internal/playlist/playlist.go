@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"sort"
 	"sync"
 	"time"
 
@@ -22,10 +23,13 @@ import (
 // A Slot is one turn on screen: the asset, why it was chosen, and the hints a renderer needs.
 type Slot struct {
 	Asset  immich.Asset
-	Source string      // display name of the bucket it came from
-	Pool   immich.Pool // why it is in the library at all
-	Burst  int         // how many frames this moment collapsed
-	Faces  []immich.Face
+	Source string // display name of the bucket it came from
+	// SourceKey identifies that bucket — an album id, or the pool name. The frame's filmstrip asks
+	// for neighbours by it, and two albums can share a display name.
+	SourceKey string
+	Pool      immich.Pool // why it is in the library at all
+	Burst     int         // how many frames this moment collapsed
+	Faces     []immich.Face
 
 	// Share is how much of the draw this slot's source commands.
 	Share float64
@@ -33,6 +37,9 @@ type Slot struct {
 	Passed []selection.Rejection
 	// Forced marks a slot filled despite a veto, because the retry budget ran out.
 	Forced bool
+	// Verdict is what somebody has already said about this photograph, so a frame can offer to take
+	// it back rather than only to say it again.
+	Verdict string
 }
 
 // Diagnostics is what the admin UI shows to explain a plan. Every number here answers a question
@@ -43,6 +50,9 @@ type Diagnostics struct {
 	Moments         int
 	ExcludedRecent  int
 	ExcludedSimilar int
+	// ExcludedDisliked is how much of the pool somebody has thrown out. Unlike the vetoes above it
+	// never expires, so it is worth being able to see it growing.
+	ExcludedDisliked int
 	// DroppedDuplicates and DroppedScreenshots are removed from the library outright, unlike the
 	// vetoes above, which only push a candidate aside for now.
 	DroppedDuplicates  int
@@ -272,6 +282,74 @@ func (p *Planner) BucketView(ctx context.Context) ([]selection.Bucket, error) {
 	return selection.NewSampler(assets, albums, p.Settings().Options(), rng).Buckets(), nil
 }
 
+// Neighbours returns the photographs either side of one, within the source it came from.
+//
+// This is the filmstrip's data, and it is deliberately not the plan: the plan is a curated sequence
+// drawn from everywhere, while this is "what else was there at the time". A viewer who stops on a
+// photograph and wants the rest of that afternoon is asking about the album, not about the
+// slideshow — and every burst frame the clustering collapsed lives here too, which is the only
+// place they can be seen at all.
+//
+// Ordered by capture time, because that is the order the photographs happened in.
+func (p *Planner) Neighbours(ctx context.Context, bucketKey, assetID string, span int) ([]immich.Asset, int, error) {
+	if span <= 0 {
+		span = 40
+	}
+	_, assets, _, err := p.Library(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	inSource := make([]immich.Asset, 0, 256)
+	for _, a := range assets {
+		if belongsTo(a, bucketKey) {
+			inSource = append(inSource, a)
+		}
+	}
+	if len(inSource) == 0 {
+		return nil, 0, fmt.Errorf("no photographs in %q", bucketKey)
+	}
+	sort.Slice(inSource, func(i, j int) bool { return inSource[i].TakenAt.Before(inSource[j].TakenAt) })
+
+	at := 0
+	for i, a := range inSource {
+		if a.ID == assetID {
+			at = i
+			break
+		}
+	}
+
+	// A window centred on the photograph, clamped to the ends rather than wrapped: an album has a
+	// first and a last picture, and pretending it is a ring would hide that.
+	half := span / 2
+	from := at - half
+	if from < 0 {
+		from = 0
+	}
+	to := from + span
+	if to > len(inSource) {
+		to = len(inSource)
+		from = max(0, to-span)
+	}
+	return inSource[from:to], at - from, nil
+}
+
+// belongsTo reports whether an asset is in a bucket, which is an album for a real one and a pool for
+// a virtual one — the same two cases the sampler builds buckets from.
+func belongsTo(a immich.Asset, key string) bool {
+	for _, id := range a.AlbumIDs {
+		if id == key {
+			return true
+		}
+	}
+	for _, pool := range a.Pools {
+		if string(pool) == key {
+			return true
+		}
+	}
+	return false
+}
+
 // Options tune a single plan.
 type Options struct {
 	Device string
@@ -315,6 +393,18 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	}
 	historyTime := time.Since(stage)
 
+	// A photograph somebody has thrown out from the sofa. Read per plan rather than filtered into
+	// the library snapshot, because the snapshot lives for fifteen minutes and "never show me that
+	// again" has to mean the next slot, not the next quarter of an hour.
+	disliked, err := p.hist.VerdictSet(ctx, store.VerdictDislike)
+	if err != nil {
+		return nil, Diagnostics{}, err
+	}
+	liked, err := p.hist.VerdictSet(ctx, store.VerdictLike)
+	if err != nil {
+		return nil, Diagnostics{}, err
+	}
+
 	stage = time.Now()
 	similar := map[string]bool{}
 	if sel.Diversity.On() {
@@ -327,6 +417,7 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 
 	diag := Diagnostics{
 		PoolAssets:         len(assets),
+		ExcludedDisliked:   countIn(assets, disliked),
 		ExcludedRecent:     countIn(assets, recent),
 		ExcludedSimilar:    countIn(assets, similar),
 		LibraryAge:         time.Since(takenAt),
@@ -344,6 +435,10 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	sopts := sel.Options()
 	sopts.Reject = func(a immich.Asset) string {
 		switch {
+		case disliked[a.ID]:
+			// Not "not this time" like the others — this one never comes back, and the sampler will
+			// keep offering it until somebody removes the verdict.
+			return "thrown out from the frame"
 		case drawnNow[a.ID]:
 			return "already in this plan"
 		case recent[a.ID]:
@@ -382,13 +477,14 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 		sources[pick.Bucket] = true
 		ids = append(ids, pick.Asset.ID)
 		slots = append(slots, Slot{
-			Asset:  pick.Asset,
-			Source: pick.Bucket,
-			Pool:   pick.Kind,
-			Burst:  pick.ClusterSize,
-			Share:  pick.Share,
-			Passed: pick.Passed,
-			Forced: pick.Forced,
+			Asset:     pick.Asset,
+			Source:    pick.Bucket,
+			SourceKey: pick.BucketKey,
+			Pool:      pick.Kind,
+			Burst:     pick.ClusterSize,
+			Share:     pick.Share,
+			Passed:    pick.Passed,
+			Forced:    pick.Forced,
 		})
 	}
 
@@ -403,6 +499,9 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	}
 	for i := range slots {
 		slots[i].Faces = faces[slots[i].Asset.ID]
+		if liked[slots[i].Asset.ID] {
+			slots[i].Verdict = store.VerdictLike
+		}
 	}
 	diag.FacesTime = time.Since(stage)
 

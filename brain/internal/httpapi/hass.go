@@ -56,6 +56,15 @@ func LoadHASSSettings(ctx context.Context, hist *store.Store, cfg config.HASS) (
 	return saved, nil
 }
 
+// LoadImmichLink returns the browser-facing Immich address the console last stored.
+func LoadImmichLink(ctx context.Context, hist *store.Store) (string, error) {
+	raw, err := hist.LoadSettings(ctx, store.KeyImmichURL)
+	if err != nil || raw == nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
 // widgets is the current value of every entity the overlay shows. A screen reads this once on
 // startup and is pushed changes afterwards; polling it would defeat the point of the event stream.
 func (s *Server) widgets(w http.ResponseWriter, r *http.Request) {

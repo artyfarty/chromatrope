@@ -30,9 +30,10 @@ type Server struct {
 	cfg     *config.Config
 	events_ *broker
 
-	hass    *hass.Watcher
-	hassMu  sync.Mutex
-	hassSet HASSSettings
+	hass      *hass.Watcher
+	hassMu    sync.Mutex
+	hassSet   HASSSettings
+	immichURL string
 
 	screensMu sync.Mutex
 	screens   map[string]screen
@@ -97,6 +98,14 @@ func interestIn(f config.Frame) hass.Interest {
 	return hass.Interest{Entities: f.Entities(), Scenes: f.SceneLights()}
 }
 
+// WithImmichLink sets where a browser can reach Immich, for the links on the verdict tabs.
+func (s *Server) WithImmichLink(url string) *Server {
+	s.hassMu.Lock()
+	s.immichURL = url
+	s.hassMu.Unlock()
+	return s
+}
+
 // PublishWidgets pushes the current entity values to every connected screen. The watcher calls this
 // when a value it is following actually changes.
 func (s *Server) PublishWidgets() {
@@ -125,6 +134,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hass", s.getHASS)
 	mux.HandleFunc("PUT /api/hass", s.putHASS)
 	mux.HandleFunc("GET /api/hass/entities", s.hassEntities)
+
+	mux.HandleFunc("POST /api/verdict", s.setVerdict)
+	mux.HandleFunc("GET /api/verdicts", s.verdicts)
+	mux.HandleFunc("GET /api/immich", s.getImmichLink)
+	mux.HandleFunc("PUT /api/immich", s.putImmichLink)
+	mux.HandleFunc("GET /api/strip", s.strip)
 
 	// /api/plan previews without recording; /api/next is what a frame consumes. Keeping them
 	// separate is what stops the admin UI's constant re-planning from poisoning playback history.

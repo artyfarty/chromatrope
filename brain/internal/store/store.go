@@ -42,6 +42,20 @@ CREATE TABLE IF NOT EXISTS setting (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
 );
+
+-- What somebody said about a photograph from the sofa.
+--
+-- One row per asset, not one per opinion: a verdict is a current state rather than a log, and
+-- pressing dislike twice is the same sentence said twice. Kept here rather than written back to
+-- Immich as a rating or an album — Immich's database is read-only to us, always, and a judgement
+-- made from a photo frame is ours to hold.
+CREATE TABLE IF NOT EXISTS verdict (
+	asset_id TEXT PRIMARY KEY,
+	verdict  TEXT    NOT NULL,
+	device   TEXT    NOT NULL,
+	at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS verdict_kind_idx ON verdict(verdict, at DESC);
 `
 
 // Settings the admin UI edits live here rather than in the YAML file.
@@ -62,6 +76,10 @@ const (
 	// keeping it beside the widgets it powers. The file still works, and still wins on a fresh
 	// install; this overrides it once somebody has typed one in.
 	KeyHASS = "hass"
+	// KeyImmichURL is where a person's browser can reach Immich, which is not necessarily where the
+	// brain reaches it: a sidecar talks to the database and the disk, and may never have been told a
+	// URL at all.
+	KeyImmichURL = "immich_url"
 )
 
 // SaveSettings stores a settings blob as JSON.
@@ -124,6 +142,95 @@ func (s *Store) Record(ctx context.Context, device, assetID, bucket string, when
 		return fmt.Errorf("record shown asset: %w", err)
 	}
 	return nil
+}
+
+// Verdicts a viewer can pass on a photograph from across the room.
+const (
+	// VerdictLike is remembered and, for now, does nothing else. Somebody marking the pictures they
+	// are pleased to see is building a signal worth having before there is anything to spend it on.
+	VerdictLike = "like"
+	// VerdictDislike takes the photograph out of the slideshow, everywhere, immediately.
+	VerdictDislike = "dislike"
+	// VerdictNone is the absence of one, and deletes the row rather than storing an opinion of
+	// nothing.
+	VerdictNone = "none"
+)
+
+// SetVerdict records what somebody thought of a photograph, replacing any previous answer.
+func (s *Store) SetVerdict(ctx context.Context, assetID, verdict, device string, when time.Time) error {
+	if verdict == VerdictNone {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM verdict WHERE asset_id = ?`, assetID)
+		if err != nil {
+			return fmt.Errorf("clear verdict: %w", err)
+		}
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO verdict (asset_id, verdict, device, at) VALUES (?, ?, ?, ?)
+		 ON CONFLICT(asset_id) DO UPDATE SET
+		   verdict = excluded.verdict, device = excluded.device, at = excluded.at`,
+		assetID, verdict, device, when.Unix())
+	if err != nil {
+		return fmt.Errorf("record verdict: %w", err)
+	}
+	return nil
+}
+
+// Verdict is one recorded opinion.
+type Verdict struct {
+	AssetID string
+	Verdict string
+	Device  string
+	At      time.Time
+}
+
+// Verdicts returns every asset with the given verdict, most recent first. Empty returns all of them.
+func (s *Store) Verdicts(ctx context.Context, kind string) ([]Verdict, error) {
+	query := `SELECT asset_id, verdict, device, at FROM verdict`
+	args := []any{}
+	if kind != "" {
+		query += ` WHERE verdict = ?`
+		args = append(args, kind)
+	}
+	query += ` ORDER BY at DESC`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query verdicts: %w", err)
+	}
+	defer rows.Close()
+
+	out := []Verdict{}
+	for rows.Next() {
+		var v Verdict
+		var at int64
+		if err := rows.Scan(&v.AssetID, &v.Verdict, &v.Device, &at); err != nil {
+			return nil, fmt.Errorf("scan verdict row: %w", err)
+		}
+		v.At = time.Unix(at, 0)
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// VerdictSet returns the assets carrying one verdict, as a set for the sampler to consult.
+func (s *Store) VerdictSet(ctx context.Context, kind string) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT asset_id FROM verdict WHERE verdict = ?`, kind)
+	if err != nil {
+		return nil, fmt.Errorf("query verdict set: %w", err)
+	}
+	defer rows.Close()
+
+	set := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan verdict row: %w", err)
+		}
+		set[id] = true
+	}
+	return set, rows.Err()
 }
 
 // ShownSince returns every asset displayed since the given time, on any device.
