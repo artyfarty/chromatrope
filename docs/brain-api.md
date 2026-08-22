@@ -89,8 +89,8 @@ The plan response carries this too, so a client learns both in one request.
 | `fit` (`fill`/`fit`/`auto`), `fill_max_scale` | whether to cover the screen and pan across the overflow, or show the whole photo inside a backdrop |
 | `motion`, `motion_amount` | the drift; the extra zoom exists so photos already the shape of the screen still move |
 | `face_bias` (`off`/`start`/`end`), `face_bias_window` | where the pan aims, and how much of the photo a biased pan covers |
-| `overlay_drift`, `drift_amplitude`, `drift_period` | burn-in protection for the overlays |
-| `edge_margin`, `widget_background` | where the overlays sit and how solid they are — see [widgets.md](widgets.md) |
+| `overlay_drift`, `drift_amplitude`, `drift_period` | burn-in protection for the overlays; the wander is inward-only |
+| `edge_margin`, `widget_background` | the closest the overlays come to the edge, and how solid they are — see [widgets.md](widgets.md) |
 | `widgets` | a list, each naming a corner: `caption`, `clock`, `date`, `climate`, `light`, `entity`, `panel`, with a `scale` |
 | `show_source`, `show_date`, `show_place` | what the caption says |
 

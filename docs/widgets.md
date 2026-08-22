@@ -38,8 +38,17 @@ line rather than a loop: keeping every margin equal means both axes move by the 
 same time, which is what a line is. It sweeps about 1.4 × the amplitude across the panel, which is
 what burn-in actually cares about.
 
-The margin still *breathes* between `edge_margin ± drift_amplitude` — 48 px ± 24 px at the defaults.
-If that is too much movement, lower the amplitude; it is no longer lopsided either way.
+**The drift only ever moves inward.** The margin breathes between `edge_margin` and
+`edge_margin + drift_amplitude` — 48 px to 72 px at the defaults — so `edge_margin` is the closest an
+overlay ever comes to the edge, not its average position.
+
+It straddled the margin at first, `edge_margin ± drift_amplitude`, which made the setting mean
+something nobody would guess: with the defaults the clock came within 24 px of the edge while the
+setting said 48. A margin that is sometimes half of what it says is not a margin. The sweep is the
+same length either way — the same 24 px of travel, the same 1.4 × diagonally — so burn-in protection
+is unchanged; only where that sweep sits has moved. The cost is that the overlays now sit half an
+amplitude further in on average, which is what lowering `edge_margin` is for: it now means exactly
+what it says, so it can be set to the gap that is actually wanted.
 
 Measured on the reference Shield with the drift disabled, `edge_margin: 2.5` puts the caption's ink
 50 px from the left and the clock's 53 px from the right, against an intended 48 px; the remainder is

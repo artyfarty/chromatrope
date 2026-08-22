@@ -59,12 +59,19 @@
 		animation: chroma-drift var(--drift-period, 240s) linear infinite alternate;
 	}
 	/* --sx and --sy point away from each corner's own edges, so every corner reads the same path as
-	   "in" and "out" and the four margins stay equal to each other throughout. */
+	   "in" and "out" and the four margins stay equal to each other throughout.
+
+	   The path runs from where the overlay was placed to drift_amplitude further **in**, and never
+	   the other way. It used to straddle the margin — placed ± amplitude — which quietly made the
+	   setting mean something nobody would guess: at the defaults the clock came within 24 px of the
+	   edge while the setting said 48. A margin that is sometimes half of what it says is not a
+	   margin, so edge_margin is the closest an overlay ever gets and the drift only ever adds to it.
+	   The sweep is the same length either way, which is all burn-in cares about; only where it sits
+	   has changed. */
 	@keyframes chroma-drift {
-		from { transform: translate(calc(var(--sx) * var(--drift, 0px)),
+		from { transform: none; }
+		to   { transform: translate(calc(var(--sx) * var(--drift, 0px)),
 		                            calc(var(--sy) * var(--drift, 0px))); }
-		to   { transform: translate(calc(var(--sx) * var(--drift, 0px) * -1),
-		                            calc(var(--sy) * var(--drift, 0px) * -1)); }
 	}
 	/* A corner is a column, not a slot. Three radiators are three tiles, and making somebody choose
 	   which one of them a corner may show is not a layout decision, it is a shortage. The bottom

@@ -439,8 +439,9 @@
 			<label>
 				<div class="label-row"><span>Edge margin</span><span id="edge_margin-v"></span></div>
 				<input type="range" id="edge_margin" min="0" max="8" step="0.25">
-				<div class="hint">How far the overlays sit from every edge, as a percentage of the
-				screen's width — one distance for all four sides.</div>
+				<div class="hint">The closest the overlays ever come to an edge, as a percentage of the
+				screen's width — one distance for all four sides. The burn-in drift only ever moves
+				them further in, never nearer.</div>
 			</label>
 			<label>
 				<div class="label-row"><span>Widget backdrop</span><span id="widget_background-v"></span></div>
@@ -455,6 +456,7 @@
 			<label>
 				<div class="label-row"><span>Drift distance</span><span id="drift_amplitude-v"></span></div>
 				<input type="range" id="drift_amplitude" min="0" max="80" step="4">
+				<div class="hint">How far in from the margin they wander, and back.</div>
 			</label>
 			<label>
 				<div class="label-row"><span>Bias window</span><span id="face_bias_window-v"></span></div>

@@ -136,14 +136,17 @@ type Frame struct {
 	// element never spends hours on the same pixels. The photograph does not need this — it moves
 	// and it changes — but text in a corner is exactly what burns into a panel.
 	OverlayDrift bool `yaml:"overlay_drift" json:"overlay_drift"`
-	// DriftAmplitude is how far, in pixels, an overlay wanders from where it was placed.
+	// DriftAmplitude is how far, in pixels, an overlay wanders inward from where it was placed. It
+	// only ever moves inward: see EdgeMargin.
 	DriftAmplitude float64 `yaml:"drift_amplitude" json:"drift_amplitude"`
 	// DriftPeriod is how long one circuit of that path takes. Minutes, not seconds: the motion has
 	// to be slow enough that nobody sees it happening.
 	DriftPeriod Duration `yaml:"drift_period" json:"drift_period"`
 
-	// EdgeMargin is how far the overlays sit from the edge of the screen, as a percentage of its
-	// width — one number for all four sides, so the gap at the top matches the gap at the side.
+	// EdgeMargin is the **closest** the overlays ever come to the edge of the screen, as a
+	// percentage of its width — one number for all four sides, so the gap at the top matches the gap
+	// at the side. The burn-in drift only ever moves them further in, never nearer: a margin that is
+	// sometimes half of what it says is not a margin, it is an average.
 	//
 	// It is also the overscan allowance. A television crops two or three per cent off every edge
 	// unless it has been told not to, which a browser never does: the same page that looks right on
