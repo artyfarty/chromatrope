@@ -29,10 +29,6 @@ import (
 func (s *Sampler) Companion(subject immich.Asset, bucketKey string, how Pairing,
 	rng *rand.Rand, taken func(immich.Asset) bool) (immich.Asset, bool) {
 
-	if !subject.IsPortrait() {
-		return immich.Asset{}, false
-	}
-
 	var bucket *Bucket
 	for i := range s.buckets {
 		if s.buckets[i].Key == bucketKey {
@@ -62,7 +58,8 @@ func (s *Sampler) Companion(subject immich.Asset, bucketKey string, how Pairing,
 	}
 
 	usable := func(a immich.Asset) bool {
-		return a.ID != subject.ID && a.IsPortrait() && (taken == nil || !taken(a))
+		return a.ID != subject.ID && (taken == nil || !taken(a)) &&
+			(how.Suits == nil || how.Suits(a))
 	}
 
 	everything := func() []immich.Asset {
@@ -123,6 +120,9 @@ type Pairing struct {
 	// Reach is ReachNear or ReachAnywhere, for collections. Events ignore it: everything in an
 	// event is one afternoon, so "near" and "anywhere" are the same question.
 	Reach string
+	// Suits decides which photographs can stand beside this one. The sampler has no opinion: what
+	// makes a good half of a diptych is a question about shapes and screens, and both live above it.
+	Suits func(immich.Asset) bool
 }
 
 // choose picks one asset at random from those that qualify. Random rather than first, so a pairing

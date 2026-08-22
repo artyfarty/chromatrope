@@ -474,7 +474,12 @@ function renderWidget(w, slot, f) {
 
 	if (w.type === 'caption') {
 		const place = [slot.city, slot.country].filter(Boolean).join(', ');
-		const sub = [f.show_date ? formatDate(slot.taken_at) : '', f.show_place ? place : '']
+		// A pair from two different days is two photographs, not one with a date. Saying only the
+		// first would quietly attribute the second to a day it has nothing to do with.
+		const dates = [slot, slot.companion].filter(Boolean)
+			.map((p) => formatDate(p.taken_at));
+		const when = [...new Set(dates)].join(' / ');
+		const sub = [f.show_date ? when : '', f.show_place ? place : '']
 			.filter(Boolean).join(' · ');
 		if (!f.show_source && !sub) return '';
 		return box(`

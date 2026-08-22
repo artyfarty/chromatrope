@@ -609,25 +609,35 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 		screenW, screenH = 1920, 1080
 	}
 
+	// What makes a photograph a good half of a diptych: one that a half-screen pane suits better
+	// than a whole screen does. Portraits are the obvious case and not the only one — an old
+	// small-sensor landscape is in exactly the same position, and being told it must be a portrait
+	// would leave it as a narrow column for no reason anybody could name.
+	fitsHalf := func(a immich.Asset) bool {
+		return !frame.FillsAlone(a.Width, a.Height, screenW, screenH, 1) &&
+			frame.FillsAlone(a.Width, a.Height, screenW, screenH, 2)
+	}
+
 	for i := range slots {
-		if frame.PairMode == "never" || !slots[i].Asset.IsPortrait() {
+		if frame.PairMode == "never" {
 			continue
 		}
 		a := slots[i].Asset
 
 		// The case pairing was built for: one photograph that cannot fill this screen is shown as a
-		// narrow column between two margins, and two of them is simply better than that. Pairing one
-		// that was fine on its own is a taste, which is what the probability is for.
-		alone := frame.FillsAlone(a.Width, a.Height, screenW, screenH, 1)
-		if alone && (frame.PairMode != "chance" || rng.Float64() >= frame.PairPortraits) {
-			continue
-		}
-		// And only if the pair actually helps: two photographs that still cannot fill their halves
-		// are two narrow columns instead of one, which is not an improvement.
-		if !alone && !frame.FillsAlone(a.Width, a.Height, screenW, screenH, 2) {
-			continue
-		}
-		if !alone {
+		// narrow column between two margins, and two of them is simply better than that — whatever
+		// shape it happens to be. Pairing one that was fine on its own is a taste, which is what the
+		// probability is for, and there it does mean portraits: two landscapes side by side is not
+		// a composition anybody asked for.
+		needed := fitsHalf(a)
+		if !needed {
+			if frame.PairMode != "chance" || !a.IsPortrait() ||
+				rng.Float64() >= frame.PairPortraits {
+				continue
+			}
+			how.Suits = func(c immich.Asset) bool { return c.IsPortrait() }
+		} else {
+			how.Suits = fitsHalf
 			diag.PairedForFit++
 		}
 
