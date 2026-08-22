@@ -27,6 +27,18 @@ edges: dial it until the clock sits where it should.
 It is a *frame* setting, so it is shared by every screen. A second television with different
 behaviour at the edges would be the point at which this has to become per-device.
 
+**The drift eats into it.** Burn-in protection moves the whole overlay layer by up to
+`drift_amplitude` in each direction, so the margin a viewer actually sees swings between
+`edge_margin ± drift_amplitude`. At the defaults that is 48 px ± 24 px on a 1080p screen: half the
+margin, and enough that a photograph caught at one end of the path looks like a layout mistake. If
+the corners look uneven over time rather than at a glance, this is why — raise the margin or lower
+the amplitude.
+
+Measured on the reference Shield with the drift disabled, `edge_margin: 2.5` puts the caption's ink
+50 px from the left and the clock's 53 px from the right, against an intended 48 px; the remainder is
+glyph side-bearing. The viewport itself reports 960×540 CSS at dpr 2 — exactly the panel — so
+nothing is being cropped and the stylesheet is the only thing deciding where the overlays sit.
+
 ## Widget types
 
 | Type | Shows | Interactive |
