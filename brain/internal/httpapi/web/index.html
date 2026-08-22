@@ -246,35 +246,40 @@
 	#frame .keys b { font-weight: 600; opacity: .65; }
 
 	/* Overlay layout: the screen's four corners, laid out as the screen's four corners. Choosing
-	   where a clock goes from a list of coordinates would be needlessly abstract. */
+	   where a clock goes from a list of coordinates would be needlessly abstract.
+
+	   Every rule here is scoped under .corners, because the player uses the same corner names for
+	   the real overlay. An unscoped `.corner { background: … }` for the editor paints a grey panel
+	   behind the clock on the television — which is exactly what `.frame` did to the thumbnail grid
+	   once already. Console and player share one stylesheet; the console's half has to say so. */
 	.corners { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 900px;
 	           aspect-ratio: 16 / 9; }
-	.corner { border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+	.corners .corner { border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
 	          padding: 14px; display: flex; flex-direction: column; gap: 9px; }
-	.corner h3 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .1em;
+	.corners .corner h3 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .1em;
 	             color: var(--ink-dim); font-weight: 600; }
-	.corner.bottom-left, .corner.bottom-right { justify-content: flex-end; }
-	.corner.top-right, .corner.bottom-right { text-align: right; }
-	.corner.top-right select, .corner.top-right input,
-	.corner.bottom-right select, .corner.bottom-right input { text-align: right; }
-	.corner .row { display: flex; align-items: center; gap: 8px; justify-content: inherit; }
-	.corner .row span { font-size: 12px; color: var(--ink-dim); white-space: nowrap; }
-	.corner .opts { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--ink-dim); }
-	.corner .opts label { display: flex; align-items: center; gap: 5px; margin: 0; }
+	.corners .corner.bottom-left, .corners .corner.bottom-right { justify-content: flex-end; }
+	.corners .corner.top-right, .corners .corner.bottom-right { text-align: right; }
+	.corners .corner.top-right select, .corners .corner.top-right input,
+	.corners .corner.bottom-right select, .corners .corner.bottom-right input { text-align: right; }
+	.corners .corner .row { display: flex; align-items: center; gap: 8px; justify-content: inherit; }
+	.corners .corner .row span { font-size: 12px; color: var(--ink-dim); white-space: nowrap; }
+	.corners .corner .opts { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--ink-dim); }
+	.corners .corner .opts label { display: flex; align-items: center; gap: 5px; margin: 0; }
 	/* The stack, edited as a stack: a corner holds as many widgets as somebody wants, in the order
 	   they will appear on the screen. */
-	.corner { overflow-y: auto; }
-	.corner .stack { display: flex; flex-direction: column; gap: 8px; }
-	.corner.bottom-left .stack, .corner.bottom-right .stack { flex-direction: column-reverse; }
+	.corners .corner { overflow-y: auto; }
+	.corners .corner .stack { display: flex; flex-direction: column; gap: 8px; }
+	.corners .corner.bottom-left .stack, .corners .corner.bottom-right .stack { flex-direction: column-reverse; }
 	.wrow { border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: var(--panel-2);
 	        display: flex; flex-direction: column; gap: 7px; }
 	.wrow.on { border-color: var(--accent); }
 	.wtop { display: flex; gap: 6px; align-items: center; }
 	.wtop select { flex: 1; min-width: 0; }
 	button.mini { padding: 3px 7px; font-size: 12px; line-height: 1.2; }
-	.corner .empty { font-size: 12px; color: var(--ink-dim); font-style: italic; padding: 4px 0; }
-	.corner .add { margin-top: auto; }
-	.corner.bottom-left .add, .corner.bottom-right .add { margin-top: 0; margin-bottom: auto; order: -1; }
+	.corners .corner .empty { font-size: 12px; color: var(--ink-dim); font-style: italic; padding: 4px 0; }
+	.corners .corner .add { margin-top: auto; }
+	.corners .corner.bottom-left .add, .corners .corner.bottom-right .add { margin-top: 0; margin-bottom: auto; order: -1; }
 
 	.hass-setup { border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
 	              padding: 14px 16px; margin-bottom: 16px; max-width: 900px; }
