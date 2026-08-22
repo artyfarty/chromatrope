@@ -134,37 +134,61 @@ func TestUnavailableEntitiesSaySo(t *testing.T) {
 
 // The service call a command becomes is where a wrong guess turns into a cold house.
 func TestPlanCommands(t *testing.T) {
-	heating := Tile{Mode: "heat", MinTemp: 7, MaxTemp: 30, Step: 0.5, HvacModes: []string{"off", "heat"}}
+	heating := Tile{Mode: "heat", MinTemp: 7, MaxTemp: 30, Step: 0.5,
+		HvacModes: []string{"off", "heat"}, PresetModes: []string{"eco", "comfort"}}
 
-	domain, service, data, err := plan(heating, Command{Entity: "climate.study", Action: "toggle"})
-	if err != nil || domain != "climate" || service != "set_hvac_mode" || data["hvac_mode"] != "off" {
-		t.Fatalf("toggling a running thermostat should switch it off: %s.%s %v %v",
-			domain, service, data, err)
+	c, err := plan(heating, Command{Entity: "climate.study", Action: "toggle"})
+	if err != nil || c.Domain != "climate" || c.Service != "set_hvac_mode" || c.Data["hvac_mode"] != "off" {
+		t.Fatalf("toggling a running thermostat should switch it off: %+v %v", c, err)
 	}
 
 	off := Tile{Mode: "off", HvacModes: []string{"off", "cool"}}
-	_, _, data, err = plan(off, Command{Entity: "climate.study", Action: "toggle"})
-	if err != nil || data["hvac_mode"] != "cool" {
-		t.Fatalf("a thermostat that cannot heat should come back on in a mode it has: %v %v", data, err)
+	c, err = plan(off, Command{Entity: "climate.study", Action: "toggle"})
+	if err != nil || c.Data["hvac_mode"] != "cool" {
+		t.Fatalf("a thermostat that cannot heat should come back on in a mode it has: %+v %v", c, err)
 	}
 
-	_, service, data, err = plan(heating, Command{
-		Entity: "climate.study", Action: "set_temperature", Value: 22.3,
-	})
-	if err != nil || service != "set_temperature" || data["temperature"] != 22.5 {
-		t.Fatalf("set_temperature should arrive quantised: %s %v %v", service, data, err)
+	c, err = plan(heating, Command{Entity: "climate.study", Action: "set_temperature", Value: 22.3})
+	if err != nil || c.Service != "set_temperature" || c.Data["temperature"] != 22.5 {
+		t.Fatalf("set_temperature should arrive quantised: %+v %v", c, err)
+	}
+
+	c, err = plan(heating, Command{Entity: "climate.study", Action: "set_preset_mode", Mode: "eco"})
+	if err != nil || c.Service != "set_preset_mode" || c.Data["preset_mode"] != "eco" {
+		t.Fatalf("set_preset_mode: %+v %v", c, err)
+	}
+	// A mode the entity does not have is a bug on the way in, not a service call on the way out.
+	if _, err := plan(heating, Command{
+		Entity: "climate.study", Action: "set_hvac_mode", Mode: "cool",
+	}); err == nil {
+		t.Error("a thermostat that cannot cool should refuse to be set to cool")
 	}
 
 	// Dimming to nothing is turning the light off, not asking for a brightness of zero — which some
 	// integrations accept and then sit there, lit, at their minimum.
-	_, service, _, err = plan(Tile{}, Command{Entity: "light.lamp", Action: "set_brightness", Value: 0})
-	if err != nil || service != "turn_off" {
-		t.Fatalf("zero brightness should turn the light off: %s %v", service, err)
+	c, err = plan(Tile{}, Command{Entity: "light.lamp", Action: "set_brightness", Value: 0})
+	if err != nil || c.Service != "turn_off" {
+		t.Fatalf("zero brightness should turn the light off: %+v %v", c, err)
 	}
 
-	if _, _, _, err := plan(Tile{}, Command{
-		Entity: "sensor.outside", Action: "toggle",
-	}); err == nil {
+	if _, err := plan(Tile{}, Command{Entity: "sensor.outside", Action: "toggle"}); err == nil {
 		t.Error("a sensor is not something a remote can toggle")
+	}
+}
+
+// Offering a light's scenes must not become a way to run any scene in the house: the command names
+// a scene, and only a scene that light is actually part of may be activated through it.
+func TestPlanSceneStaysWithinTheLight(t *testing.T) {
+	lamp := Tile{Domain: "light", Scenes: []Scene{{Entity: "scene.evening"}, {Entity: "scene.red"}}}
+
+	c, err := plan(lamp, Command{Entity: "light.lamp", Action: "activate_scene", Mode: "scene.red"})
+	if err != nil || c.Domain != "scene" || c.Service != "turn_on" || c.Target != "scene.red" {
+		t.Fatalf("activating one of the light's own scenes: %+v %v", c, err)
+	}
+
+	if _, err := plan(lamp, Command{
+		Entity: "light.lamp", Action: "activate_scene", Mode: "scene.away_mode",
+	}); err == nil {
+		t.Error("a scene the light is not part of must be refused")
 	}
 }

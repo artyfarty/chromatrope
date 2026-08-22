@@ -1,0 +1,169 @@
+/* The player: what a television shows, and what the console previews.
+ *
+ * Shared by the console (as a preview overlay) and by /frame (alone, full screen). One
+ * implementation for both, which is the entire reason the look can be developed in a browser and
+ * measured on the device without being written twice.
+ */
+:root {
+	--accent: #d7a25f;
+	--pending: #d7a25f;
+}
+	/* Frame preview: what a television would show. Scoped to #frame, not .frame — the cards above
+	   already use .frame for their image container, and a display:none on that selector silently
+	   blanked every thumbnail in the grid. Deliberately built from the same plan a TV
+	   client will consume, so tuning the look here means tuning it there. */
+	#frame { position: fixed; inset: 0; background: #000; z-index: 100; display: none; }
+	#frame.on { display: block; }
+	#frame .layer { position: absolute; inset: 0; opacity: 0; transition: opacity var(--fade, 1.5s) ease-in-out;
+	                visibility: hidden; }
+	#frame .layer.show { opacity: 1; visibility: visible; }
+	#frame .backdrop { position: absolute; inset: 0; background-size: cover; background-position: center;
+	                   filter: blur(48px) brightness(.45); transform: scale(1.15); }
+	#frame .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+	                will-change: transform; opacity: 0; transition: opacity .45s ease-out; }
+	#frame .photo.ready { opacity: 1; }
+	/* Stands in until the full-size photograph arrives: the same picture at thumbnail size, blurred
+	   so its lack of detail reads as depth of field rather than as a failure. */
+	#frame .stand-in { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+	                   filter: blur(14px); transform: scale(1.03); }
+	/* Burn-in protection: the overlays wander a few pixels, far too slowly to notice.
+
+	   Each corner mirrors the motion rather than sharing it. Translating the whole layer one way is
+	   the obvious implementation and looks like a mistake: at the moment the layer has slid right,
+	   the clock is jammed against the right edge while the caption sits far in from the left, and a
+	   viewer reads that as a botched layout rather than as protection they were never meant to
+	   notice. Mirrored, all four corners move toward their own edge together and away together, so
+	   the margins are equal at every instant and the overlay breathes instead of sliding.
+
+	   The price is that the path is a diagonal line rather than a loop: keeping every margin equal
+	   means both axes move by the same amount at the same time, which is what a line is. It still
+	   sweeps about 1.4 × the amplitude across the panel, which is what burn-in cares about.
+
+	   It rides on the corners, which persist, rather than on the widgets, which are rebuilt whenever
+	   a value changes — an animation restarted every few seconds would never leave the start of its
+	   own path. */
+	/* The margin is one number in one unit, and that unit is horizontal for both axes.
+	   Corner offsets of 3.5vw and 3.5vh look like the same margin written twice and are not: on a
+	   16:9 screen that is 67 px at the sides against 38 px at the top and bottom. Nobody notices
+	   that in a browser window; across a room, on a television, the clock reads as jammed against
+	   the top edge while the caption sits comfortably in from the side. Insetting the chrome once,
+	   in a single unit, makes all four gaps the same distance — and makes the distance a knob, which
+	   is also the escape hatch if a particular screen turns out to be cropping its edges. */
+	#frame-chrome { position: absolute; inset: calc(var(--edge, 2) * 1vw); pointer-events: none; }
+	#frame-chrome.drifting .corner {
+		animation: chroma-drift var(--drift-period, 240s) linear infinite alternate;
+	}
+	/* --sx and --sy point away from each corner's own edges, so every corner reads the same path as
+	   "in" and "out" and the four margins stay equal to each other throughout. */
+	@keyframes chroma-drift {
+		from { transform: translate(calc(var(--sx) * var(--drift, 0px)),
+		                            calc(var(--sy) * var(--drift, 0px))); }
+		to   { transform: translate(calc(var(--sx) * var(--drift, 0px) * -1),
+		                            calc(var(--sy) * var(--drift, 0px) * -1)); }
+	}
+	/* A corner is a column, not a slot. Three radiators are three tiles, and making somebody choose
+	   which one of them a corner may show is not a layout decision, it is a shortage. The bottom
+	   corners stack in reverse so that the first widget stays nearest its corner either way. */
+	/* A corner keeps to its own quarter of the screen. A stack tall enough to overflow wraps into a
+	   second column inside that quarter rather than walking off the top of the picture. */
+	#frame .corner { position: absolute; display: flex; flex-direction: column; gap: 1.4vh;
+	                 flex-wrap: wrap; max-height: 43vh; max-width: 44vw; }
+	/* Positioned against the chrome, which is what carries the margin — see #frame-chrome. */
+	#frame .corner.top-left { top: 0; left: 0; align-items: flex-start; }
+	#frame .corner.top-right { top: 0; right: 0; align-items: flex-end; text-align: right; }
+	#frame .corner.bottom-left { bottom: 0; left: 0; align-items: flex-start;
+	                             flex-direction: column-reverse; }
+	#frame .corner.bottom-right { bottom: 0; right: 0; align-items: flex-end;
+	                              text-align: right; flex-direction: column-reverse; }
+
+	/* The panel behind a widget is one setting for all of them, and it is nothing by default: a
+	   photo frame's job is the photograph, and a rectangle over it is something to reach for when a
+	   particular wall needs it rather than the starting point. The padding and the radius come with
+	   the panel — a border around nothing is still a rectangle drawn over the picture, and padding
+	   nobody can see only pushes the text off its margin. */
+	#frame .widget { text-shadow: 0 2px 12px rgba(0,0,0,.9);
+	                 font-variant-numeric: tabular-nums; --w-scale: 1; }
+	#frame-chrome.panelled .widget:not(.tile) {
+		background: rgba(9, 9, 13, var(--tile-bg));
+		border: 1px solid rgba(255, 255, 255, .07);
+		border-radius: .7vw; padding: .9vh 1.2vw;
+		backdrop-filter: blur(.5vw);
+	}
+	#frame .widget .src { font-size: calc(2.1vh * var(--w-scale)); font-weight: 600; letter-spacing: .01em; }
+	#frame .widget .sub { font-size: calc(1.6vh * var(--w-scale)); opacity: .78; margin-top: .3vh; }
+	#frame .widget .panel { max-width: calc(22vw * var(--w-scale)); border-radius: 6px; opacity: .9; display: block; }
+	#frame .widget .value.pending { opacity: .35; }
+	#frame .widget .value { font-size: calc(4.2vh * var(--w-scale)); font-weight: 300; line-height: 1; }
+	#frame .widget .value.date { font-size: calc(2.4vh * var(--w-scale)); font-weight: 400; }
+	#frame .widget .label { font-size: calc(1.5vh * var(--w-scale)); opacity: .7; }
+
+	/* A tile is 2:1 and sized in one dimension: everything inside it is a fraction of its own width,
+	   so the scale multiplier moves the whole thing rather than magnifying a small one. */
+	#frame .tile {
+		--tile-w: calc(19vw * var(--w-scale));
+		width: var(--tile-w); aspect-ratio: 2 / 1; box-sizing: border-box;
+		padding: calc(var(--tile-w) * .06) calc(var(--tile-w) * .065);
+		border-radius: calc(var(--tile-w) * .05);
+		display: flex; flex-direction: column; justify-content: space-between;
+		text-align: left; position: relative; overflow: hidden;
+		transition: box-shadow .18s ease-out, background .18s ease-out;
+	}
+	#frame-chrome.panelled .tile {
+		background: rgba(9, 9, 13, var(--tile-bg));
+		border: 1px solid rgba(255, 255, 255, .09);
+		backdrop-filter: blur(calc(var(--tile-w) * .015));
+	}
+	#frame .tile .head { display: flex; align-items: center; gap: calc(var(--tile-w) * .035);
+	                     font-size: calc(var(--tile-w) * .078); font-weight: 600;
+	                     line-height: 1.15; min-width: 0; }
+	#frame .tile .head .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	#frame .tile .dot { width: calc(var(--tile-w) * .05); height: calc(var(--tile-w) * .05);
+	                    border-radius: 50%; flex: none; background: var(--mark, #6b7280);
+	                    box-shadow: 0 0 calc(var(--tile-w) * .05) var(--mark, transparent); }
+	/* The marker for something actually working right now. A radiator that has reached its setpoint
+	   and a radiator that is switched off read identically on a wall; they must not here. */
+	#frame .tile.active .dot { animation: chroma-pulse 2.6s ease-in-out infinite; }
+	@keyframes chroma-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+	#frame .tile .nums { display: flex; align-items: baseline; gap: calc(var(--tile-w) * .05);
+	                     line-height: 1; }
+	#frame .tile .now { font-size: calc(var(--tile-w) * .19); font-weight: 300; }
+	#frame .tile .now .unit { font-size: .5em; opacity: .7; margin-left: .1em; }
+	#frame .tile .set { font-size: calc(var(--tile-w) * .095); opacity: .82; }
+	#frame .tile .set .arrow { opacity: .55; margin-right: .25em; }
+	#frame .tile .state { margin-left: auto; font-size: calc(var(--tile-w) * .06);
+	                      text-transform: lowercase; opacity: .72; letter-spacing: .02em;
+	                      white-space: nowrap; }
+	#frame .tile.stale { opacity: .55; }
+	#frame .tile .pending { color: var(--pending, #d7a25f); }
+	/* Which way the pad would move this value, shown only while it has the focus. */
+	#frame .tile .chev { position: absolute; top: 50%; transform: translateY(-50%);
+	                     font-size: calc(var(--tile-w) * .1); opacity: 0; transition: opacity .15s; }
+	#frame .tile .chev.l { left: calc(var(--tile-w) * .018); }
+	#frame .tile .chev.r { right: calc(var(--tile-w) * .018); }
+	#frame .tile.focused .chev { opacity: .5; }
+	/* The focus ring brings its own backdrop whatever the setting says: something the remote is
+	   pointing at has to be unmistakable, including on a frame that otherwise draws no panels. */
+	#frame .tile.focused {
+		box-shadow: 0 0 0 calc(var(--tile-w) * .012) var(--accent, #d7a25f),
+		            0 1vh 4vh rgba(0, 0, 0, .55);
+		background: rgba(9, 9, 13, calc(var(--tile-bg, 0) * .5 + .45));
+		backdrop-filter: blur(calc(var(--tile-w) * .03));
+		border-radius: calc(var(--tile-w) * .05);
+	}
+	/* A scene's name is a word, not a measurement — it needs room and a smaller size than a number. */
+	#frame .tile .now.scene { font-size: calc(var(--tile-w) * .12); font-weight: 400;
+	                          line-height: 1.1; max-width: 100%; overflow: hidden;
+	                          text-overflow: ellipsis; white-space: nowrap; }
+
+	#frame .hud { position: absolute; top: 3.5vh; left: 50%; transform: translateX(-50%);
+	              font-size: 1.5vh; opacity: 0; transition: opacity .3s; background: rgba(0,0,0,.6);
+	              padding: .6vh 1.4vw; border-radius: 999px; }
+	#frame:hover .hud, #frame.paused .hud { opacity: .85; }
+	/* The key map, shown only while the remote is driving the widgets. A mode nobody can see the
+	   rules of is a mode people press Back out of. */
+	#frame .keys { position: absolute; bottom: 2.6vh; left: 50%; transform: translateX(-50%);
+	               font-size: 1.5vh; background: rgba(0, 0, 0, .62); color: #fff;
+	               padding: .7vh 1.6vw; border-radius: 999px; opacity: 0; transition: opacity .25s;
+	               pointer-events: none; display: flex; gap: 1.6vw; letter-spacing: .01em; }
+	#frame.interactive .keys { opacity: .88; }
+	#frame .keys b { font-weight: 600; opacity: .65; }

@@ -105,12 +105,12 @@ type Frame struct {
 	// the number somebody turns until the clock sits where they want it.
 	EdgeMargin float64 `yaml:"edge_margin" json:"edge_margin"`
 
-	// TileBackground is how opaque the backdrop behind a tile-shaped widget is, from 0 (nothing but
-	// the text, floating on the photograph) to 1. Text alone reads beautifully over a dark sky and
-	// disappears over a bright one; a panel is legible everywhere and is one more thing between the
-	// viewer and the picture. There is no correct answer, so it is a number somebody can turn while
-	// watching the wall.
-	TileBackground float64 `yaml:"tile_background" json:"tile_background"`
+	// WidgetBackground is how opaque the panel behind **every** widget is, from 0 to 1. Text alone
+	// reads beautifully over a dark sky and disappears over a bright one; a panel is legible
+	// everywhere and is one more thing between the viewer and the picture. There is no correct
+	// answer, so it is a number somebody turns while watching the wall — and it defaults to nothing
+	// at all, because a photo frame's job is the photograph.
+	WidgetBackground float64 `yaml:"widget_background" json:"widget_background"`
 
 	// Widgets are the panels drawn over the photo, in the order they stack within their corner.
 	// Their values are aggregated by the brain, so no screen ever holds a Home Assistant token.
@@ -140,6 +140,15 @@ type Widget struct {
 	// Format is type-specific: a clock layout, a date layout.
 	Format string `yaml:"format" json:"format"`
 
+	// Arrows is what left and right do to this widget while the remote is driving the overlay. It
+	// is per widget because the useful answer differs per device: a radiator wants its setpoint, a
+	// colour lamp wants its scenes, and an air conditioner somebody controls by preset wants
+	// neither. One global choice would be wrong on at least one tile in any real room.
+	//
+	//	climate — temperature (default) | hvac_mode | preset | none
+	//	light   — brightness (default) | scene | none
+	Arrows string `yaml:"arrows" json:"arrows"`
+
 	// Scale multiplies the widget's size. Sitting across a room from a television is not the same
 	// as sitting at a desk, and no single default is right for both.
 	Scale float64 `yaml:"scale" json:"scale"`
@@ -164,12 +173,45 @@ func (w Widget) NeedsEntity() bool {
 	return false
 }
 
+// arrowActions is what left and right may be set to, per widget type. The empty string means the
+// type's default, which is the first entry.
+var arrowActions = map[string][]string{
+	"climate": {"temperature", "hvac_mode", "preset", "none"},
+	"light":   {"brightness", "scene", "none"},
+}
+
+// ArrowAction resolves the effective setting, so a renderer never has to know the defaults.
+func (w Widget) ArrowAction() string {
+	allowed, ok := arrowActions[w.Type]
+	if !ok {
+		return "none"
+	}
+	for _, a := range allowed {
+		if a == w.Arrows {
+			return a
+		}
+	}
+	return allowed[0]
+}
+
 // Entities lists the Home Assistant entities the current overlay depends on. This is what the
 // brain polls, and it is also the allowlist for commands: nothing on a screen, nothing to act on.
 func (f Frame) Entities() []string {
 	out := make([]string, 0, len(f.Widgets))
 	for _, w := range f.Widgets {
 		if w.NeedsEntity() && w.Entity != "" {
+			out = append(out, w.Entity)
+		}
+	}
+	return out
+}
+
+// SceneLights lists the lights whose scenes some widget offers. Working these out costs a second
+// data source and a round trip per scene, so it is done only where somebody asked for it.
+func (f Frame) SceneLights() []string {
+	out := []string{}
+	for _, w := range f.Widgets {
+		if w.Type == "light" && w.Entity != "" && w.ArrowAction() == "scene" {
 			out = append(out, w.Entity)
 		}
 	}
@@ -193,8 +235,10 @@ func FrameDefaults() Frame {
 		OverlayDrift:   true,
 		DriftAmplitude: 24,
 		DriftPeriod:    Duration(4 * time.Minute),
-		TileBackground: 0.32,
 		EdgeMargin:     2.5,
+		// Nothing behind the widgets by default. The photograph is the product; a panel over it is
+		// a thing to reach for when a particular wall needs it, not the starting point.
+		WidgetBackground: 0,
 		ShowSource:     true,
 		ShowDate:       true,
 		ShowPlace:      true,
@@ -234,7 +278,7 @@ func (f *Frame) Normalise() {
 	if f.FillMaxScale < 1 {
 		f.FillMaxScale = 3
 	}
-	f.TileBackground = clamp(f.TileBackground, 0, 1)
+	f.WidgetBackground = clamp(f.WidgetBackground, 0, 1)
 	f.EdgeMargin = clamp(f.EdgeMargin, 0, 12)
 
 	slots := map[string]bool{}
@@ -251,6 +295,12 @@ func (f *Frame) Normalise() {
 		w.Scale = clamp(w.Scale, 0.4, 3)
 		if !widgetTypes[w.Type] {
 			continue
+		}
+		// Store the resolved action rather than the blank, so what is saved is what happens.
+		if _, tunable := arrowActions[w.Type]; tunable {
+			w.Arrows = w.ArrowAction()
+		} else {
+			w.Arrows = ""
 		}
 		if !slots[w.Slot] {
 			w.Slot = Slots[0]

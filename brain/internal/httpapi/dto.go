@@ -14,10 +14,13 @@ import (
 const planVersion = 1
 
 type planResponse struct {
-	Version int          `json:"version"`
-	Frame   config.Frame `json:"frame"`
-	Slots   []slot       `json:"slots"`
-	Diag    diagnostics  `json:"diagnostics"`
+	Version int `json:"version"`
+	// Renderer identifies the player this brain serves. A screen that finds it has changed reloads
+	// itself, so deploying the brain is the whole of deploying the renderer.
+	Renderer string       `json:"renderer"`
+	Frame    config.Frame `json:"frame"`
+	Slots    []slot       `json:"slots"`
+	Diag     diagnostics  `json:"diagnostics"`
 }
 
 type slot struct {
@@ -97,9 +100,10 @@ type diagnostics struct {
 
 func planDTO(slots []playlist.Slot, diag playlist.Diagnostics, frame config.Frame) planResponse {
 	out := planResponse{
-		Version: planVersion,
-		Frame:   frame,
-		Slots:   make([]slot, 0, len(slots)),
+		Version:  planVersion,
+		Renderer: rendererVersion(),
+		Frame:    frame,
+		Slots:    make([]slot, 0, len(slots)),
 		Diag: diagnostics{
 			PoolAssets:      diag.PoolAssets,
 			Buckets:         diag.Buckets,

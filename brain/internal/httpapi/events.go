@@ -95,6 +95,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	ch := s.events_.subscribe()
 	defer s.events_.unsubscribe(ch)
 
+	// Which player this brain serves. A screen compares it with the one it is running and reloads
+	// if they differ — and since the stream reconnects by itself after the brain restarts, that is
+	// also how a deployed renderer reaches a television nobody is standing in front of.
+	fmt.Fprintf(w, "event: hello\ndata: {\"renderer\":%q}\n\n", rendererVersion())
+	flusher.Flush()
+
 	// A screen that has just connected has no widget values at all, and waiting for the next change
 	// would leave a thermostat blank for however long the room stays as it is. Open with the
 	// current snapshot, so connecting and being up to date are the same act.

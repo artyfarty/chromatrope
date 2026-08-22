@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chromatrope</title>
+<!--
+	The player, alone.
+
+	A television used to load the console and hide it with script, which meant a second of admin
+	interface on the wall every time the app started — and left the settings one stray navigation
+	away from a screen with a remote control on the sofa. This document has neither: no console
+	markup, no console stylesheet, no console script, and nothing linking to any of them.
+-->
+<link rel="stylesheet" href="/player.css">
+<style>
+	html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+	body { font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+	       color: #fff; }
+	/* No preview overlay to reveal here: this document is the frame, so it starts visible. */
+	#frame { position: fixed; inset: 0; display: block; }
+</style>
+</head>
+<body>
+
+<div id="frame" class="on">
+	<div class="layer" id="layer-a"></div>
+	<div class="layer" id="layer-b"></div>
+	<div id="frame-chrome"></div>
+	<div class="hud" id="frame-hud"></div>
+	<div class="keys" id="frame-keys">
+		<span><b>↑↓</b> widget</span>
+		<span><b>←→</b> adjust</span>
+		<span><b>OK</b> on / off</span>
+		<span><b>Back</b> done</span>
+	</div>
+</div>
+
+<script>window.CHROMA_KIOSK = true;</script>
+<script src="/player.js"></script>
+</body>
+</html>

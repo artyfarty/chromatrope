@@ -87,8 +87,14 @@ func New(planner *playlist.Planner, src immich.Source, hist *store.Store, server
 func (s *Server) WithHomeAssistant(w *hass.Watcher, saved HASSSettings) *Server {
 	s.hass = w
 	s.hassSet = saved
-	w.Watch(s.planner.Frame().Entities())
+	w.Watch(interestIn(s.planner.Frame()))
 	return s
+}
+
+// interestIn is what the overlay needs watched. The widgets decide it, so it is derived rather than
+// configured — there is no second place to keep in step.
+func interestIn(f config.Frame) hass.Interest {
+	return hass.Interest{Entities: f.Entities(), Scenes: f.SceneLights()}
 }
 
 // PublishWidgets pushes the current entity values to every connected screen. The watcher calls this
@@ -128,13 +134,15 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /media/{id}", s.serveMedia)
 
-	// The player, standing alone: no console around it, straight into full screen. This is what a
-	// television loads, and it is also a display for any other screen in the house.
+	// The player, standing alone — its own document, not the console with the console hidden. A
+	// television used to load the admin UI and script it away, which put a second of sliders on the
+	// wall at every start and left the settings one stray navigation from a remote on the sofa.
+	static := assets()
 	mux.HandleFunc("GET /frame", func(w http.ResponseWriter, r *http.Request) {
-		r.URL.Path = "/"
-		assets().ServeHTTP(w, r)
+		r.URL.Path = "/frame.html"
+		static.ServeHTTP(w, r)
 	})
-	mux.Handle("GET /", assets())
+	mux.Handle("GET /", static)
 
 	return logging(mux)
 }
@@ -322,7 +330,7 @@ func (s *Server) putFrame(w http.ResponseWriter, r *http.Request) {
 	// Which entities matter is decided by which widgets exist, so the watcher follows the overlay
 	// rather than being configured twice.
 	if s.hass != nil {
-		s.hass.Watch(s.planner.Frame().Entities())
+		s.hass.Watch(interestIn(s.planner.Frame()))
 	}
 	// Presentation changes apply to the photograph already on screen, so screens take these without
 	// interrupting what they are showing.

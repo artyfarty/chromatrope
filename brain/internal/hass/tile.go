@@ -28,19 +28,24 @@ type Tile struct {
 	Status string `json:"status"`
 
 	// Climate.
-	Mode      string   `json:"mode,omitempty"`
-	Current   *float64 `json:"current,omitempty"`
-	Target    *float64 `json:"target,omitempty"`
-	MinTemp   float64  `json:"min_temp,omitempty"`
-	MaxTemp   float64  `json:"max_temp,omitempty"`
-	Step      float64  `json:"step,omitempty"`
-	HvacModes []string `json:"hvac_modes,omitempty"`
+	Mode        string   `json:"mode,omitempty"`
+	Current     *float64 `json:"current,omitempty"`
+	Target      *float64 `json:"target,omitempty"`
+	MinTemp     float64  `json:"min_temp,omitempty"`
+	MaxTemp     float64  `json:"max_temp,omitempty"`
+	Step        float64  `json:"step,omitempty"`
+	HvacModes   []string `json:"hvac_modes,omitempty"`
+	Preset      string   `json:"preset,omitempty"`
+	PresetModes []string `json:"preset_modes,omitempty"`
 
 	// Light.
 	On         *bool `json:"on,omitempty"`
 	Brightness *int  `json:"brightness,omitempty"` // percent
 	// Colour is a hex tint for the state dot, derived from rgb_color or from the colour temperature.
 	Colour string `json:"colour,omitempty"`
+	// Scenes this light belongs to, present only when a widget asked for them. Filled by the
+	// watcher rather than by Read: it takes a second data source and a round trip per scene.
+	Scenes []Scene `json:"scenes,omitempty"`
 
 	// Anything else: the state as a string, plus its unit.
 	Value string `json:"value,omitempty"`
@@ -106,6 +111,8 @@ func readClimate(t *Tile, s State) {
 	t.MaxTemp = floatOr(attrFloat(s.Attributes, "max_temp"), 35)
 	t.Step = floatOr(attrFloat(s.Attributes, "target_temp_step"), 0.5)
 	t.HvacModes = attrStrings(s.Attributes, "hvac_modes")
+	t.Preset = attrString(s.Attributes, "preset_mode", "")
+	t.PresetModes = attrStrings(s.Attributes, "preset_modes")
 	t.Status = hvacAction(s.Attributes, s.State)
 	// "idle" is a thermostat that is on and has nothing to do — the distinction the marker exists
 	// for. Off is off.
@@ -245,6 +252,11 @@ func attrFloat(attrs map[string]any, key string) *float64 {
 }
 
 func attrStrings(attrs map[string]any, key string) []string {
+	// A scene controlling exactly one entity reports it as a bare string rather than a list of one,
+	// so a list-only reading quietly loses those scenes.
+	if s, ok := attrs[key].(string); ok {
+		return []string{s}
+	}
 	raw, ok := attrs[key].([]any)
 	if !ok {
 		return nil

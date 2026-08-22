@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -31,8 +32,22 @@ type Watcher struct {
 	err    string
 	fresh  time.Time
 
+	// Scene support, kept apart because it is a different question with a different lifetime: which
+	// scenes a light belongs to changes when somebody edits a scene, not every five seconds.
+	wantScenes []string
+	scenes     map[string][]Scene
+	sceneCfg   map[string]sceneConfig
+	sceneAt    time.Time
+
 	wake     chan struct{}
 	onChange func()
+}
+
+// Interest is what the screens currently need watched: the entities on a frame, and the subset of
+// those lights whose scenes a widget offers.
+type Interest struct {
+	Entities []string
+	Scenes   []string
 }
 
 // NewWatcher builds a watcher. onChange is called whenever a watched entity's rendering changes, so
@@ -80,29 +95,19 @@ func (w *Watcher) conn() *Client {
 
 // Watch replaces the set of entities being polled. Called whenever the frame settings change, since
 // the widgets are what decide which entities matter.
-func (w *Watcher) Watch(entities []string) {
-	seen := map[string]bool{}
-	want := make([]string, 0, len(entities))
-	for _, e := range entities {
-		if e == "" || seen[e] {
-			continue
-		}
-		seen[e] = true
-		want = append(want, e)
-	}
-	sort.Strings(want)
+func (w *Watcher) Watch(in Interest) {
+	want, seen := unique(in.Entities)
+	wantScenes, _ := unique(in.Scenes)
 
 	w.mu.Lock()
-	same := len(want) == len(w.want)
-	if same {
-		for i := range want {
-			if want[i] != w.want[i] {
-				same = false
-				break
-			}
-		}
+	same := equal(want, w.want) && equal(wantScenes, w.wantScenes)
+	if !equal(wantScenes, w.wantScenes) {
+		// A light that nobody offers scenes for any more should not keep them, and one newly asked
+		// for needs the index rebuilt now rather than at the next five-minute boundary.
+		w.sceneAt = time.Time{}
 	}
 	w.want = want
+	w.wantScenes = wantScenes
 	// Drop what nobody is showing any more, so a snapshot describes the current overlay rather than
 	// everything ever configured.
 	for id := range w.tiles {
@@ -115,6 +120,32 @@ func (w *Watcher) Watch(entities []string) {
 	if !same {
 		w.poke()
 	}
+}
+
+func unique(in []string) ([]string, map[string]bool) {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out, seen
+}
+
+func equal(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Snapshot is what the screens receive: every watched entity, plus how the instance is doing.
@@ -165,6 +196,7 @@ func (w *Watcher) Run(ctx context.Context) {
 	defer ticker.Stop()
 
 	for {
+		w.refreshScenes(ctx)
 		w.poll(ctx)
 		select {
 		case <-ctx.Done():
@@ -210,7 +242,9 @@ func (w *Watcher) poll(ctx context.Context) {
 				results[i] = result{tile: Unavailable(id), err: err}
 				return
 			}
-			results[i] = result{tile: Read(state)}
+			tile := Read(state)
+			tile.Scenes = w.sceneList(id)
+			results[i] = result{tile: tile}
 		}()
 	}
 	wg.Wait()
@@ -259,10 +293,21 @@ func sameTile(a, b Tile) bool {
 // Command is one act on one entity, as asked for by a remote control.
 type Command struct {
 	Entity string `json:"entity"`
-	// Action is toggle | set_temperature | set_brightness | set_hvac_mode.
+	// Action is toggle | set_temperature | set_brightness | set_hvac_mode | set_preset_mode |
+	// activate_scene.
 	Action string  `json:"action"`
 	Value  float64 `json:"value,omitempty"`
-	Mode   string  `json:"mode,omitempty"`
+	// Mode carries whatever the action names rather than measures: an HVAC mode, a preset, a scene.
+	Mode string `json:"mode,omitempty"`
+}
+
+// call is the service invocation a command turns into. Target exists because one command does not
+// act on its own entity: activating a scene targets the scene, not the light that offered it.
+type call struct {
+	Domain  string
+	Service string
+	Data    map[string]any
+	Target  string
 }
 
 // Apply carries out a command and re-reads the entity, so the change is confirmed by Home Assistant
@@ -290,16 +335,23 @@ func (w *Watcher) Apply(ctx context.Context, cmd Command) error {
 		return fmt.Errorf("%s is not on any frame", cmd.Entity)
 	}
 
-	domain, service, data, err := plan(tile, cmd)
+	call, err := plan(tile, cmd)
 	if err != nil {
 		return err
 	}
-	data["entity_id"] = cmd.Entity
+	if call.Data == nil {
+		call.Data = map[string]any{}
+	}
+	target := call.Target
+	if target == "" {
+		target = cmd.Entity
+	}
+	call.Data["entity_id"] = target
 
-	if err := client.CallService(ctx, domain, service, data); err != nil {
+	if err := client.CallService(ctx, call.Domain, call.Service, call.Data); err != nil {
 		return err
 	}
-	slog.Debug("home assistant command", "entity", cmd.Entity, "service", domain+"."+service)
+	slog.Debug("home assistant command", "entity", target, "service", call.Domain+"."+call.Service)
 
 	// Some integrations take a moment to report the new state, and polling immediately would fetch
 	// the old one and make the frame flicker back. One short beat, then a poll.
@@ -313,41 +365,66 @@ func (w *Watcher) Apply(ctx context.Context, cmd Command) error {
 }
 
 // plan turns a command into the service call it means for that entity's domain.
-func plan(tile Tile, cmd Command) (domain, service string, data map[string]any, err error) {
-	data = map[string]any{}
+func plan(tile Tile, cmd Command) (call, error) {
+	// Activating a scene is the one command whose target is not the widget's own entity. It is
+	// still bounded: only a scene this light is actually part of, so offering scenes on a widget
+	// does not become a way to run any scene in the house.
+	if cmd.Action == "activate_scene" {
+		for _, s := range tile.Scenes {
+			if s.Entity == cmd.Mode {
+				return call{Domain: "scene", Service: "turn_on", Target: cmd.Mode}, nil
+			}
+		}
+		return call{}, fmt.Errorf("%s is not a scene of %s", cmd.Mode, cmd.Entity)
+	}
+
 	switch Domain(cmd.Entity) {
 	case "climate":
 		switch cmd.Action {
 		case "set_temperature":
-			return "climate", "set_temperature",
-				map[string]any{"temperature": tile.Quantise(cmd.Value)}, nil
+			return call{Domain: "climate", Service: "set_temperature",
+				Data: map[string]any{"temperature": tile.Quantise(cmd.Value)}}, nil
 		case "set_hvac_mode":
-			return "climate", "set_hvac_mode", map[string]any{"hvac_mode": cmd.Mode}, nil
+			if !slices.Contains(tile.HvacModes, cmd.Mode) && len(tile.HvacModes) > 0 {
+				return call{}, fmt.Errorf("%s has no mode %q", cmd.Entity, cmd.Mode)
+			}
+			return call{Domain: "climate", Service: "set_hvac_mode",
+				Data: map[string]any{"hvac_mode": cmd.Mode}}, nil
+		case "set_preset_mode":
+			if !slices.Contains(tile.PresetModes, cmd.Mode) {
+				return call{}, fmt.Errorf("%s has no preset %q", cmd.Entity, cmd.Mode)
+			}
+			return call{Domain: "climate", Service: "set_preset_mode",
+				Data: map[string]any{"preset_mode": cmd.Mode}}, nil
 		case "toggle":
 			mode := tile.PreferredMode()
 			if tile.Mode != "off" && tile.Mode != "" {
 				mode = "off"
 			}
-			return "climate", "set_hvac_mode", map[string]any{"hvac_mode": mode}, nil
+			return call{Domain: "climate", Service: "set_hvac_mode",
+				Data: map[string]any{"hvac_mode": mode}}, nil
 		}
 	case "light":
 		switch cmd.Action {
 		case "toggle":
-			return "light", "toggle", data, nil
+			return call{Domain: "light", Service: "toggle"}, nil
 		case "set_brightness":
 			pct := int(cmd.Value)
 			if pct <= 0 {
-				return "light", "turn_off", data, nil
+				// Dimming to nothing means turning it off. Some integrations accept a brightness of
+				// zero and then sit there, lit, at their minimum.
+				return call{Domain: "light", Service: "turn_off"}, nil
 			}
 			if pct > 100 {
 				pct = 100
 			}
-			return "light", "turn_on", map[string]any{"brightness_pct": pct}, nil
+			return call{Domain: "light", Service: "turn_on",
+				Data: map[string]any{"brightness_pct": pct}}, nil
 		}
 	case "switch":
 		if cmd.Action == "toggle" {
-			return "switch", "toggle", data, nil
+			return call{Domain: "switch", Service: "toggle"}, nil
 		}
 	}
-	return "", "", nil, fmt.Errorf("cannot %s a %s entity", cmd.Action, Domain(cmd.Entity))
+	return call{}, fmt.Errorf("cannot %s a %s entity", cmd.Action, Domain(cmd.Entity))
 }
