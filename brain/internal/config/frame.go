@@ -78,6 +78,18 @@ type Frame struct {
 	// is the point of biasing at all — a full-range pan spends most of its time elsewhere.
 	FaceBiasWindow float64 `yaml:"face_bias_window" json:"face_bias_window"`
 
+	// PanMaxUpscale is how far a photograph may be enlarged before the pan stops using the whole
+	// screen. Filling a 1080p television with a portrait taken on an old telephone means showing 960
+	// pixels across 1920, and panning through that magnifies the softness rather than the picture.
+	//
+	// Above this, the photograph is shown in a narrower column — still panned, still moving, but at
+	// a scale its own pixels can support, with the backdrop either side.
+	PanMaxUpscale float64 `yaml:"pan_max_upscale" json:"pan_max_upscale"`
+	// PanMinWidth is the narrowest column, as a fraction of the intended size, still worth panning
+	// through. Below it the photograph is simply shown whole and held still: a pan across a strip
+	// down the middle of the screen is fidgeting, not motion.
+	PanMinWidth float64 `yaml:"pan_min_width" json:"pan_min_width"`
+
 	// Backdrop fills the space a photo does not cover: "blur" enlarges and blurs the photo itself,
 	// "black" leaves it empty.
 	Backdrop string `yaml:"backdrop" json:"backdrop"`
@@ -229,6 +241,11 @@ func FrameDefaults() Frame {
 		MotionAmount:   0.08,
 		Fit:            "auto",
 		FillMaxScale:   3,
+		// A little over half again is about where enlargement stops being invisible on a television.
+		// It leaves modern photographs untouched — a 24-megapixel frame is being *reduced* — and
+		// catches the 960x1280 telephone era, which is what this is for.
+		PanMaxUpscale:  1.5,
+		PanMinWidth:    0.55,
 		FaceBias:       FaceBiasEnd,
 		FaceBiasWindow: 0.55,
 		Backdrop:       "blur",
@@ -278,6 +295,12 @@ func (f *Frame) Normalise() {
 	if f.FillMaxScale < 1 {
 		f.FillMaxScale = 3
 	}
+	// Zero disables the cap rather than forbidding all motion, which is what clamping to a minimum
+	// would mean: somebody who does not want this should be able to turn it off.
+	if f.PanMaxUpscale < 0 {
+		f.PanMaxUpscale = 0
+	}
+	f.PanMinWidth = clamp(f.PanMinWidth, 0, 1)
 	f.WidgetBackground = clamp(f.WidgetBackground, 0, 1)
 	f.EdgeMargin = clamp(f.EdgeMargin, 0, 12)
 

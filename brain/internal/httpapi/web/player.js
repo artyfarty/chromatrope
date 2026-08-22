@@ -316,11 +316,39 @@ function planMotion(slot, f) {
 	const imgAspect = slot.width / slot.height;
 	const coverScale = imgAspect > frameAspect ? imgAspect / frameAspect : frameAspect / imgAspect;
 
-	const wantsFill = f.fit === 'fill' || (f.fit === 'auto' && coverScale <= (f.fill_max_scale || 3));
+	let wantsFill = f.fit === 'fill' || (f.fit === 'auto' && coverScale <= (f.fill_max_scale || 3));
 	// A little beyond cover, so that a photo whose shape already matches the screen still has
 	// somewhere to drift. Without it, 16:9 content would sit perfectly still.
 	const extra = f.motion === 'kenburns' ? (f.motion_amount || 0.08) : 0;
-	const scale = wantsFill ? coverScale + extra : 1 + extra;
+	let scale = wantsFill ? coverScale + extra : 1 + extra;
+
+	// What the photograph's own pixels can support.
+	//
+	// Filling a 1080p television with a portrait taken on a 2012 telephone means showing 960 pixels
+	// across 1920, and panning through that magnifies the softness rather than the picture. Above
+	// the cap the photograph is shown in a narrower column — still panned, still moving, but at a
+	// scale it can actually resolve; below a useful column width it is simply shown whole and held
+	// still, because a pan across a strip down the middle of the screen is fidgeting, not motion.
+	const cap = f.pan_max_upscale ?? 1.5;
+	if (cap > 0) {
+		const dpr = window.devicePixelRatio || 1;
+		// How much this photograph is already being enlarged when merely fitted inside the screen.
+		const fitted = imgAspect > frameAspect
+			? (window.innerWidth * dpr) / slot.width
+			: (window.innerHeight * dpr) / slot.height;
+		const room = cap / fitted;
+
+		if (room < scale) {
+			// Anything at or below 1 means even fitting it whole is already past the cap, and there
+			// is nothing to be done about that but stop moving it about.
+			if (room <= 1 || room / scale < (f.pan_min_width ?? 0.55)) {
+				return { from: 'scale(1)', to: 'scale(1)', seconds, fills: false };
+			}
+			scale = room;
+			// It no longer reaches the edges, so the backdrop has work to do again.
+			wantsFill = false;
+		}
+	}
 
 	if (f.motion !== 'kenburns' || scale <= 1.001) {
 		return { from: `scale(${scale})`, to: `scale(${scale})`, seconds, fills: wantsFill };

@@ -102,6 +102,9 @@
 		background: rgba(20,19,26,.82); font-size: 11px; color: var(--ink);
 	}
 	.badge.right { left: auto; right: 6px; }
+	/* What filling a screen would cost this photograph: shown only when it is being enlarged. */
+	.badge.soft { top: auto; bottom: 6px; left: 6px; font-variant-numeric: tabular-nums; }
+	.badge.soft.over { background: rgba(199, 127, 111, .92); color: #14131a; font-weight: 600; }
 	.face { position: absolute; border: 1.5px solid var(--accent-2); border-radius: 3px; pointer-events: none; }
 	.meta { padding: 8px 10px; font-size: 12px; }
 	.meta .src { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -350,6 +353,19 @@
 				</select>
 			</label>
 			<label>
+				<div class="label-row"><span>Pan enlargement limit</span><span id="pan_max_upscale-v"></span></div>
+				<input type="range" id="pan_max_upscale" min="0" max="4" step="0.1">
+				<div class="hint">How far a photograph may be enlarged before the pan uses a narrower
+				column instead of the whole screen. Old telephones and the astro album are what this
+				is for; a modern frame is being reduced, not enlarged.</div>
+			</label>
+			<label>
+				<div class="label-row"><span>Narrowest panned column</span><span id="pan_min_width-v"></span></div>
+				<input type="range" id="pan_min_width" min="0" max="1" step="0.05">
+				<div class="hint">Below this the photograph is shown whole and held still — a pan
+				across a strip down the middle is fidgeting, not motion.</div>
+			</label>
+			<label>
 				<div class="label-row"><span>Edge margin</span><span id="edge_margin-v"></span></div>
 				<input type="range" id="edge_margin" min="0" max="8" step="0.25">
 				<div class="hint">How far the overlays sit from every edge, as a percentage of the
@@ -537,6 +553,8 @@ const FRAME_KNOBS = [
 	{ id: 'drift_amplitude', kind: 'int', unit: ' px' },
 	{ id: 'widget_background', kind: 'float', label: (v) => (v === 0 ? 'none' : v.toFixed(2)) },
 	{ id: 'edge_margin', kind: 'float', label: (v) => v.toFixed(2) + '%' },
+	{ id: 'pan_max_upscale', kind: 'float', label: (v) => (v === 0 ? 'no limit' : v.toFixed(1) + '×') },
+	{ id: 'pan_min_width', kind: 'float', label: (v) => Math.round(v * 100) + '%' },
 ];
 
 function writeFrame(f) {
@@ -550,6 +568,8 @@ function writeFrame(f) {
 	$('drift_amplitude').value = f.drift_amplitude ?? 24;
 	$('widget_background').value = f.widget_background ?? 0;
 	$('edge_margin').value = f.edge_margin ?? 2.5;
+	$('pan_max_upscale').value = f.pan_max_upscale ?? 1.5;
+	$('pan_min_width').value = f.pan_min_width ?? 0.55;
 	FRAME_KNOBS.forEach(syncLabel);
 }
 
@@ -570,11 +590,14 @@ function readFrame() {
 	f.drift_amplitude = parseFloat($('drift_amplitude').value);
 	f.widget_background = parseFloat($('widget_background').value);
 	f.edge_margin = parseFloat($('edge_margin').value);
+	f.pan_max_upscale = parseFloat($('pan_max_upscale').value);
+	f.pan_min_width = parseFloat($('pan_min_width').value);
 	return f;
 }
 
 async function loadStatus() {
 	const s = await api('/api/status');
+	state.status = s;
 	state.mediaOK = s.media.disk || s.media.api;
 	const who = s.all_users ? 'everyone' : (s.viewers.join(', ') || 'nobody');
 	$('status').innerHTML = `
@@ -618,10 +641,16 @@ async function showPlan() {
 			return `<div class="face" style="left:${r.x * 100}%;top:${r.y * 100}%;` +
 			       `width:${r.w * 100}%;height:${r.h * 100}%"></div>`;
 		}).join('');
+		// What filling a television would cost this photograph. Shown only when it is being
+		// enlarged at all, because the answer for most of the library is "it is being reduced".
+		const up = fillUpscale(slot);
+		const capped = up !== null && up > (state.frame ? state.frame.pan_max_upscale ?? 1.5 : 1.5);
 		return `<div class="card" data-plan-slot="${i}">
 			<div class="frame">${img}${faces}
 				${slot.burst > 1 ? `<div class="badge">1 of ${slot.burst}</div>` : ''}
 				${slot.pool !== 'album' ? `<div class="badge right">${escapeHTML(slot.pool)}</div>` : ''}
+				${up !== null && up > 1 ? `<div class="badge soft${capped ? ' over' : ''}"
+					title="enlargement needed to fill the screen">${up.toFixed(1)}×</div>` : ''}
 			</div>
 			<div class="meta">
 				<div class="src" title="${escapeHTML(slot.source)}">${escapeHTML(slot.source)}</div>
@@ -643,6 +672,22 @@ async function showPlan() {
 		</div>
 		<div class="grid">${cards}</div>
 		<div id="why"></div>`;
+}
+
+// How much a screen would have to enlarge this photograph to fill itself. Measured against a real
+// screen when one has reported its size, because the console is usually a laptop and the answer that
+// matters is the television's.
+function fillUpscale(slot) {
+	if (!slot.width || !slot.height) return null;
+	const screen = (state.status && state.status.screens && state.status.screens[0]) || null;
+	const w = screen ? screen.physical_width : 1920;
+	const h = screen ? screen.physical_height : 1080;
+
+	const imgAspect = slot.width / slot.height;
+	const frameAspect = w / h;
+	const cover = imgAspect > frameAspect ? imgAspect / frameAspect : frameAspect / imgAspect;
+	const fitted = imgAspect > frameAspect ? w / slot.width : h / slot.height;
+	return fitted * cover;
 }
 
 // Why a slot happened. The share says how often that source comes up at all; the passed list is
