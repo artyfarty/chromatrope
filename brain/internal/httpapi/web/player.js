@@ -693,6 +693,18 @@ function applyFocusRing() {
 	for (const el of items) {
 		el.classList.toggle('focused', frame.interactive && el.dataset.widget === frame.focus);
 	}
+
+	// The key map names what the arrows do to *this* widget. Now that the action is a per-widget
+	// setting, a fixed "adjust" would be telling somebody the same thing about two tiles that
+	// behave differently.
+	const hint = $('frame-keys');
+	if (hint && frame.interactive) {
+		const w = widgetByID(frame.focus);
+		const does = { temperature: 'temperature', hvac_mode: 'mode', preset: 'preset',
+		               brightness: 'brightness', scene: 'scene' }[w ? arrowAction(w) : 'none'];
+		hint.querySelector('[data-arrows]').textContent = does || '—';
+		hint.classList.toggle('inert', !does);
+	}
 }
 
 function focused() {

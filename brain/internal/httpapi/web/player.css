@@ -167,3 +167,6 @@
 	               pointer-events: none; display: flex; gap: 1.6vw; letter-spacing: .01em; }
 	#frame.interactive .keys { opacity: .88; }
 	#frame .keys b { font-weight: 600; opacity: .65; }
+
+	/* The arrows name what they do to the focused widget, and go quiet where they do nothing. */
+	#frame .keys.inert span:nth-child(2) { opacity: .4; }

@@ -27,12 +27,19 @@ edges: dial it until the clock sits where it should.
 It is a *frame* setting, so it is shared by every screen. A second television with different
 behaviour at the edges would be the point at which this has to become per-device.
 
-**The drift eats into it.** Burn-in protection moves the whole overlay layer by up to
-`drift_amplitude` in each direction, so the margin a viewer actually sees swings between
-`edge_margin ± drift_amplitude`. At the defaults that is 48 px ± 24 px on a 1080p screen: half the
-margin, and enough that a photograph caught at one end of the path looks like a layout mistake. If
-the corners look uneven over time rather than at a glance, this is why — raise the margin or lower
-the amplitude.
+**The drift mirrors per corner.** Burn-in protection moves the overlays, and the obvious
+implementation — translate the whole layer — reads as a botched layout: at the moment the layer has
+slid right, the clock is jammed against its edge while the caption sits far in from the other one,
+and nobody looking at that thinks "burn-in protection".
+
+So each corner mirrors the motion instead. All four move toward their own edges together and away
+together, and the four margins are equal at every instant. The price is that the path is a diagonal
+line rather than a loop: keeping every margin equal means both axes move by the same amount at the
+same time, which is what a line is. It sweeps about 1.4 × the amplitude across the panel, which is
+what burn-in actually cares about.
+
+The margin still *breathes* between `edge_margin ± drift_amplitude` — 48 px ± 24 px at the defaults.
+If that is too much movement, lower the amplitude; it is no longer lopsided either way.
 
 Measured on the reference Shield with the drift disabled, `edge_margin: 2.5` puts the caption's ink
 50 px from the left and the clock's 53 px from the right, against an intended 48 px; the remainder is
@@ -53,11 +60,15 @@ nothing is being cropped and the stylesheet is the only thing deciding where the
 `climate` and `light` are **tiles**: a fixed 2:1 rectangle whose contents are all fractions of its own
 width, so `scale` moves the whole thing rather than magnifying a small one.
 
-Whether a tile has a backdrop at all is `tile_background`, from 0 to 1. There is no correct answer —
-text alone reads beautifully over a dark sky and disappears over a bright one, while a panel is
-legible everywhere and is one more thing between the viewer and the picture — so it is a number
-somebody turns while watching the wall. At 0 the panel, its border and its blur all go: a border
-around nothing is still a rectangle drawn over the photograph.
+Whether a widget has a panel behind it at all is `widget_background`, from 0 to 1, and it applies to
+**every** widget rather than only the tiles. It defaults to **nothing**: a photo frame's job is the
+photograph, and a rectangle over it is something to reach for when a particular wall needs it rather
+than the starting point. There is no correct answer — text alone reads beautifully over a dark sky
+and disappears over a bright one, while a panel is legible everywhere and is one more thing between
+the viewer and the picture — so it is a number somebody turns while watching the wall. At 0 the
+panel, its border, its padding and its blur all go: a border around nothing is still a rectangle
+drawn over the photograph. The focus ring brings its own backdrop regardless, because what the remote
+is pointing at has to be unmistakable.
 
 ## The value system
 
@@ -106,7 +117,7 @@ While the widgets have the pad:
 | Key | Does |
 | --- | --- |
 | ↑ ↓ | move between tiles, in reading order across the corners |
-| ← → | move the value the tile is about — setpoint, brightness |
+| ← → | whatever that widget's `arrows` setting says — see below |
 | OK | on / off |
 | Back | done |
 
@@ -114,8 +125,50 @@ Two axes, no second mode to be in. The alternative — a *focus* mode to navigat
 to adjust, so that left and right can do both jobs — is one more state for somebody holding a remote
 to be lost in, for the sake of a navigation direction nobody needs across four corners.
 
-A key map appears at the bottom of the screen while the mode is on. A mode nobody can see the rules
-of is a mode people press Back out of.
+A key map appears at the bottom of the screen while the mode is on, and it names what the arrows do
+to the *focused* widget rather than saying "adjust" — now that the action is a setting, one word for
+two tiles that behave differently would be a lie. A mode nobody can see the rules of is a mode people
+press Back out of.
+
+### What the arrows do is per widget
+
+| Type | `arrows` | |
+| --- | --- | --- |
+| `climate` | `temperature` (default) | the setpoint, stepped by the entity's own `target_temp_step` |
+| | `hvac_mode` | cycles `hvac_modes`, wrapping |
+| | `preset` | cycles `preset_modes`, wrapping |
+| `light` | `brightness` (default) | ±10 %, and 0 means off |
+| | `scene` | steps through the scenes this light belongs to |
+| either | `none` | nothing, and the tile shows no chevrons |
+
+Per widget because the useful answer differs per device: a radiator wants its setpoint, a colour lamp
+wants its scenes, and an air conditioner somebody drives by preset wants neither. One global choice
+would be wrong on at least one tile in any real room. The tile's status line follows the setting — a
+preset tile shows the preset — so what a press will do is visible before it is pressed.
+
+### Scenes
+
+Which scenes a light belongs to is free, from state: every `scene.*` entity carries an `entity_id`
+attribute listing what it controls. What colour the light *takes* in each exists only in the scene
+config — `GET /api/config/scene/config/<numeric id>`, one call per scene, cached hard — and only for
+scenes Home Assistant manages itself. A scene defined in YAML without an `id`, or one belonging to an
+integration, has no config endpoint; it activates fine and simply has no colour. Failures are cached
+too: asking a 404 again every five minutes for the life of the process learns nothing.
+
+The scene index is rebuilt every five minutes and immediately when a widget starts or stops asking
+for one. Scene membership changes when somebody edits a scene, which is not something a photo frame
+needs to notice within five seconds.
+
+**A scene applies as you step onto it**, rather than waiting for a confirming press: somebody doing
+this is standing in the room looking at the lamp, and the lamp is the preview. Home Assistant does
+not record which scene is "active" — two scenes can leave a light looking identical — so the frame
+keeps its own cursor, seeded by matching the light's current colour against what each scene would
+make it. Stepping right therefore starts from what you are looking at rather than from whatever
+happens to be first in the list.
+
+Activating a scene is the one command whose target is not the widget's own entity, so it is bounded
+separately: only a scene the light is actually part of. Offering scenes on a widget must not become a
+way to run any scene in the house.
 
 ### Optimism, and why it expires
 

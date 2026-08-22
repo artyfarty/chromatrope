@@ -16,6 +16,7 @@ counted as playback the history would fill with photos nobody saw.
 ```jsonc
 {
   "version": 1,
+  "renderer": "f6ac1d869eba",   // which player this brain serves
   "slots": [{
     "asset_id": "…",
     "source": "Album name",        // or the pool name — what the frame labels the photo with
@@ -74,7 +75,7 @@ The plan response carries this too, so a client learns both in one request.
 | `motion`, `motion_amount` | the drift; the extra zoom exists so photos already the shape of the screen still move |
 | `face_bias` (`off`/`start`/`end`), `face_bias_window` | where the pan aims, and how much of the photo a biased pan covers |
 | `overlay_drift`, `drift_amplitude`, `drift_period` | burn-in protection for the overlays |
-| `edge_margin`, `tile_background` | where the overlays sit and how solid the tiles are — see [widgets.md](widgets.md) |
+| `edge_margin`, `widget_background` | where the overlays sit and how solid they are — see [widgets.md](widgets.md) |
 | `widgets` | a list, each naming a corner: `caption`, `clock`, `date`, `climate`, `light`, `entity`, `panel`, with a `scale` |
 | `show_source`, `show_date`, `show_place` | what the caption says |
 
@@ -92,6 +93,9 @@ range is the overflow itself rather than a percentage, so the whole photo is see
 - **`frame`** — presentation changed. Apply it to the photograph already on screen. Empty payload.
 - **`selection`** — eligibility changed. The batch in hand was chosen under rules that no longer
   apply, so ask for a new one. Empty payload.
+- **`hello`** — which player this brain serves, sent as soon as the stream opens. A screen that
+  finds it has changed reloads itself, and since the stream reconnects on its own after the brain
+  restarts, that is how a deployed renderer reaches a television nobody is standing in front of.
 - **`widgets`** — entity values, carried **in the event**. They change every few seconds and amount
   to a few hundred bytes; making every screen in the house fetch them separately on every change
   would be a round trip per screen per five seconds to deliver what already fits in the notification.
@@ -108,7 +112,10 @@ and a handful of bytes an hour, and both browsers and Android clients reconnect 
 current and target temperature, what the unit is doing, brightness, colour, availability. Read once
 on startup; changes arrive on the event stream, so polling this defeats the point.
 
-`POST /api/widgets/command` — `{"entity":"…","action":"toggle|set_temperature|set_brightness","value":22.5}`
+`POST /api/widgets/command` — `{"entity":"…","action":"…","value":22.5,"mode":"…"}`
+
+Actions: `toggle`, `set_temperature`, `set_brightness`, `set_hvac_mode`, `set_preset_mode`,
+`activate_scene`. `mode` carries whatever the action names rather than measures.
 
 The brain acts only on entities that some widget currently shows. That allowlist is the whole of the
 authorisation model: this surface is unauthenticated because it serves a television on a home
@@ -157,6 +164,14 @@ recorded; the console previews through `/api/plan`, so browsing never pollutes h
 
 `GET /` serves the admin UI, embedded in the binary — a deployment that needs a directory of static
 files alongside it is a deployment that will eventually be missing them.
+
+The two are **separate documents** sharing `player.css` and `player.js`. `/frame` used to be the
+console with the console scripted away, which put a second of admin interface on the wall at every
+start and left the settings one stray navigation from a remote on the sofa. One implementation, two
+pages: the console's half never reaches a television.
+
+Every plan carries a `renderer` field, and the event stream opens with it. It is a hash of the
+embedded web assets, so deploying the brain is the whole of deploying the player.
 
 It draws detected face boxes over every thumbnail on purpose: if the coordinate normalisation ever
 regresses, the boxes drift toward the top-left and it is visible at a glance rather than buried in
