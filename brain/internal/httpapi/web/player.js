@@ -236,6 +236,14 @@ function frameNext(step) {
 	frame.i = (frame.i + step + frame.slots.length) % frame.slots.length;
 	frameRender(frame.slots[frame.i]);
 
+	armDwell();
+}
+
+// Start this slot's turn without redrawing it. Separate from frameNext because the filmstrip needs
+// exactly this: it is a control that appears along the bottom, not another view, so opening and
+// closing it must leave the photograph alone — and a photograph left alone still needs a clock.
+function armDwell() {
+	clearTimeout(frame.timer);
 	if (!frame.paused) {
 		frame.timer = setTimeout(() => frameNext(1), parseDuration(frame.settings.dwell) * 1000);
 	}
@@ -1076,6 +1084,9 @@ async function openStrip() {
 	// The slideshow holds still while somebody is reading along a shelf. Elsewhere it deliberately
 	// keeps running — but here the photograph on screen *is* what the pad is moving, and having it
 	// change underneath would make the strip impossible to use.
+	// The slideshow's clock stops — the pad is now moving what is on screen — but the photograph
+	// itself is untouched. It was already being shown; a strip sliding up from the bottom is no
+	// reason to start it again.
 	clearTimeout(frame.timer);
 	frame.strip = { frames: data.frames, at: data.at, from: frame.i };
 	$('frame').classList.add('browsing');
@@ -1122,10 +1133,12 @@ function closeStrip() {
 		}
 	}
 
-	// Having moved, the next slot is the one just spliced in; having not, it is the photograph that
-	// was on screen before, given its dwell back.
-	frame.i = moved ? from : from - 1;
-	frameNext(1);
+	// Whatever is on the wall stays on the wall. Having moved, that photograph is now the slot the
+	// slideshow is showing and its turn starts here; having not, the original simply gets its clock
+	// back. Either way nothing is redrawn — the strip was a control, and controls do not repaint the
+	// thing they control on their way out.
+	frame.i = moved ? from + 1 : from;
+	armDwell();
 }
 
 function stripKey(name) {
@@ -1134,8 +1147,9 @@ function stripKey(name) {
 	switch (name) {
 		case 'left': strip.at = Math.max(0, strip.at - 1); break;
 		case 'right': strip.at = Math.min(strip.frames.length - 1, strip.at + 1); break;
-		case 'back': case 'down': closeStrip(); return true;
-		case 'up': case 'ok': return true;
+		// Every way out somebody might reach for: the key that opened it, the one above it, the one
+		// that means yes and the one that means no.
+		case 'up': case 'down': case 'ok': case 'back': closeStrip(); return true;
 		default: return true;
 	}
 	renderStrip();
@@ -1179,15 +1193,25 @@ function renderStrip(animate = true) {
 	// layers; holding the arrow otherwise starts one per press and the television spends the whole
 	// sweep compositing pictures nobody looked at.
 	clearTimeout(frame.stripRender);
+	// Only when it is not already the photograph on the wall. Re-rendering what is already there
+	// would restart its pan for no reason anybody asked for — which is precisely what opening and
+	// closing the strip must not do.
+	if (frame.current && at.asset_id === frame.current.asset_id) {
+		return updateRail(el, strip, at, animate);
+	}
 	const show = () => frameRender(at);
 	if (animate) frame.stripRender = setTimeout(show, 180);
 	else show();
 
+	updateRail(el, strip, at, animate);
+}
+
+function updateRail(el, strip, at, animate) {
 	const cells = el.querySelectorAll('.cell');
 	cells.forEach((cell, i) => cell.classList.toggle('on', i === strip.at));
 
 	el.querySelector('.strip-meta').textContent =
-		`${frame.current.source} · ${strip.at + 1} of ${strip.frames.length} · ` +
+		`${at.source} · ${strip.at + 1} of ${strip.frames.length} · ` +
 		String(at.taken_at || '').slice(0, 10);
 
 	// Centre the selection by scrolling the rail itself. scrollIntoView would do it, but on a nested
