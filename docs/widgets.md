@@ -159,6 +159,17 @@ The scene index is rebuilt every five minutes and immediately when a widget star
 for one. Scene membership changes when somebody edits a scene, which is not something a photo frame
 needs to notice within five seconds.
 
+A scene tile reads as a **bulb in the colour this scene gives this light**, centred and large, with
+the name underneath at whatever size fits. The colour gets the room because it is the label: a name
+like "HueRed" says nothing the bulb does not, and the names that describe nothing are exactly the
+ones a name cannot help with. A scene that switches the light off draws the bulb as an outline — a
+dark shape over a dark photograph is no marker at all.
+
+The name is measured and scaled, because there is no CSS for "as large as fits" and a scene name is
+somebody else's text: two characters or forty. Text width is near enough linear in font size to take
+the ratio, but not exactly — letter-spacing does not scale, hinting rounds, advances are quantised —
+so it checks and repeats, and stops at 42 % of nominal, past which smaller is not more legible.
+
 The cursor is seeded by **nearest colour, then brightness**, among the scenes that agree with the
 light about being on at all. Not by exact colour: a scene's stored target and what a lamp reports
 almost never agree to the byte, because bulbs round, gamuts clip and a colour temperature converts
