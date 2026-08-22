@@ -86,7 +86,10 @@
 	   particular wall needs it rather than the starting point. The padding and the radius come with
 	   the panel — a border around nothing is still a rectangle drawn over the picture, and padding
 	   nobody can see only pushes the text off its margin. */
-	#frame .widget { text-shadow: 0 2px 12px rgba(0,0,0,.9);
+	/* The glow that makes white text legible over an unknown photograph, named rather than written
+	   out, because how far it reaches is a number other rules have to agree with — see .name. */
+	#frame .widget { --glow: 12px; --glow-drop: 2px;
+	                 text-shadow: 0 var(--glow-drop) var(--glow) rgba(0, 0, 0, .9);
 	                 font-variant-numeric: tabular-nums; --w-scale: 1; }
 	#frame-chrome.panelled .widget:not(.tile) {
 		background: rgba(9, 9, 13, var(--tile-bg));
@@ -106,6 +109,9 @@
 	   so the scale multiplier moves the whole thing rather than magnifying a small one. */
 	#frame .tile {
 		--tile-w: calc(19vw * var(--w-scale));
+		/* Everything in a tile is a fraction of its width, and the glow has to be too: a tile at half
+		   scale with a full-size shadow reads as a smudge, and one at double scale as bare text. */
+		--glow: calc(var(--tile-w) * .033);
 		width: var(--tile-w); aspect-ratio: 2 / 1; box-sizing: border-box;
 		padding: calc(var(--tile-w) * .06) calc(var(--tile-w) * .065);
 		border-radius: calc(var(--tile-w) * .05);
@@ -122,6 +128,25 @@
 	                     font-size: calc(var(--tile-w) * .078); font-weight: 600;
 	                     line-height: 1.15; min-width: 0; }
 	#frame .tile .head .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	/* A box that clips itself so its text can end in an ellipsis clips its own glow along with it,
+	   and a shadow cut off by a straight line is worse than no shadow: it reads as a rectangle
+	   somebody drew round the words. The clip has to sit outside the glow rather than through it,
+	   so each of these carries a border of exactly the glow's reach and takes it back off again in
+	   margin — same position, same size to everything around it, a wider hole to paint through.
+	   Down is asymmetric because the shadow is: it is offset two pixels below the text. */
+	#frame .tile .name, #frame .tile .scene-name {
+		box-sizing: border-box;
+		/* Rather more than half the blur radius, which is where a Gaussian has faded to nothing:
+		   half is the arithmetic answer and lands the clip exactly on the last faint pixel, which is
+		   not a place to build on. Sideways is the stingier of the two because it is the one that
+		   costs something — every pixel of it is a pixel the name cannot use before it is truncated,
+		   whereas nothing at all is competing for the space above and below a single line. */
+		--room-x: calc(var(--glow) * .6);
+		--room-y: calc(var(--glow) * .8);
+		padding: var(--room-y) var(--room-x) calc(var(--room-y) + var(--glow-drop));
+		margin: calc(var(--room-y) * -1) calc(var(--room-x) * -1)
+		        calc((var(--room-y) + var(--glow-drop)) * -1);
+	}
 	#frame .tile .dot { width: calc(var(--tile-w) * .05); height: calc(var(--tile-w) * .05);
 	                    border-radius: 50%; flex: none; background: var(--mark, #6b7280);
 	                    box-shadow: 0 0 calc(var(--tile-w) * .05) var(--mark, transparent); }
@@ -163,13 +188,19 @@
 	   A bulb in the colour this scene makes this light, centred and large enough to read across a
 	   room, with the name underneath at whatever size fits — see fitLabels(). */
 	/* Selected by a class rather than :has(), which a television's WebView may predate. */
-	#frame .tile.scenes .nums { flex: 1; align-items: stretch; }
+	#frame .tile.scenes .nums { flex: 1; min-height: 0; align-items: stretch; }
 	#frame .tile .scene-body {
-		flex: 1; min-width: 0; display: flex; flex-direction: column;
+		flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
 		align-items: center; justify-content: center; gap: calc(var(--tile-w) * .02);
 	}
+	/* The bulb yields, the name does not. Bulb and name together want a few pixels more than a 2:1
+	   tile has, and something has to give: a fixed bulb pushed the pair past the tile's edge, where
+	   its own halo was cut off square by the clip that keeps a panelled tile inside its corners.
+	   Giving up two pixels of bulb costs nothing — it is a symbol, and it is still the largest thing
+	   in the tile — while the name is words, and words at the wrong size are unreadable. */
 	#frame .tile .bulb {
-		width: calc(var(--tile-w) * .2); height: calc(var(--tile-w) * .2); flex: none;
+		width: auto; height: calc(var(--tile-w) * .2); aspect-ratio: 1;
+		flex: 0 1 auto; min-height: 0;
 		fill: var(--c, #ffcf7a);
 		filter: drop-shadow(0 0 calc(var(--tile-w) * .035) var(--c, transparent));
 	}

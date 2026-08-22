@@ -70,6 +70,36 @@ panel, its border, its padding and its blur all go: a border around nothing is s
 drawn over the photograph. The focus ring brings its own backdrop regardless, because what the remote
 is pointing at has to be unmistakable.
 
+### The glow, and what is allowed to cut it
+
+With no panel, the only thing keeping white text legible over an unknown photograph is a soft dark
+glow behind it. It is written once as `--glow` (the blur) and `--glow-drop` (how far it is offset
+below the text) rather than inline, because how far it reaches is a number other rules have to agree
+with.
+
+Inside a tile the glow is a fraction of the tile's width like everything else there. It used to be a
+fixed 12 px, which meant a tile at half scale wore a smudge and one at double scale looked bare.
+
+**A box that clips itself must clip outside the glow, not through it.** The name of a widget and the
+name of a scene both truncate with an ellipsis, which means `overflow: hidden`, which clips the glow
+along with the text — and a shadow ending in a straight line does not read as a shadow at all, it
+reads as a grey rectangle somebody drew around the words. So each of those boxes carries a padding of
+exactly the glow's reach and takes it straight back off in negative margin: same position, same size
+to everything around it, a wider hole to paint through. Sideways the room is stingier than vertically,
+because sideways it costs something — every pixel is a pixel the name cannot use before it is cut —
+while nothing at all competes for the space above and below a single line.
+
+Measured, at three scales: the clip used to fall **8 px inside** the glow on every name in every tile.
+It now clears it everywhere except a name that is genuinely truncated, where the ink really is cut off
+and the ellipsis that stands in for it has its own room.
+
+The same arithmetic applies to the tile's own clip, which exists so a panelled tile stays inside its
+rounded corners. The tile's padding is 6 % of its width against a glow reaching 3 %, so ordinary
+content clears it — but a scene tile's bulb and name together wanted about four pixels more than a 2:1
+tile has, and the overflow put the bulb's halo against that clip. The bulb yields now and the name
+does not: the bulb is a symbol and is still the largest thing in the tile, whereas words at the wrong
+size are unreadable.
+
 ## The value system
 
 Taken from the Stream Deck plugin that came before this, because the question is the same one: what
