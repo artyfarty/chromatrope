@@ -26,14 +26,16 @@ import (
 //
 // Returns false when nothing suitable is left, and the slot is shown alone. That is not a failure:
 // an album with one portrait in it has no pair to make.
-func (s *Sampler) Companion(pick Pick, rng *rand.Rand, taken func(immich.Asset) bool) (immich.Asset, bool) {
-	if !pick.Asset.IsPortrait() {
+func (s *Sampler) Companion(subject immich.Asset, bucketKey string, how Pairing,
+	rng *rand.Rand, taken func(immich.Asset) bool) (immich.Asset, bool) {
+
+	if !subject.IsPortrait() {
 		return immich.Asset{}, false
 	}
 
 	var bucket *Bucket
 	for i := range s.buckets {
-		if s.buckets[i].Key == pick.BucketKey {
+		if s.buckets[i].Key == bucketKey {
 			bucket = &s.buckets[i]
 			break
 		}
@@ -46,7 +48,7 @@ func (s *Sampler) Companion(pick Pick, rng *rand.Rand, taken func(immich.Asset) 
 	at := -1
 	for i, c := range bucket.Clusters {
 		for _, a := range c.Members {
-			if a.ID == pick.Asset.ID {
+			if a.ID == subject.ID {
 				at = i
 				break
 			}
@@ -60,26 +62,36 @@ func (s *Sampler) Companion(pick Pick, rng *rand.Rand, taken func(immich.Asset) 
 	}
 
 	usable := func(a immich.Asset) bool {
-		return a.ID != pick.Asset.ID && a.IsPortrait() && (taken == nil || !taken(a))
+		return a.ID != subject.ID && a.IsPortrait() && (taken == nil || !taken(a))
 	}
 
-	// The same moment, if the clustering found one.
-	if partner, ok := choose(bucket.Clusters[at].Members, usable, rng); ok {
-		return partner, true
-	}
-
-	event := s.opts.EventSpreadDays > 0 && bucket.SpreadDays <= s.opts.EventSpreadDays
-	if event {
-		// One afternoon: anything from it is as related as anything else from it.
+	everything := func() []immich.Asset {
 		pool := make([]immich.Asset, 0, 64)
 		for _, c := range bucket.Clusters {
 			pool = append(pool, c.Members...)
 		}
-		return choose(pool, usable, rng)
+		return pool
 	}
 
-	// A collection: walk outwards from where this photograph sits, so the pair is the nearest
-	// photograph in time rather than one from the other end of a decade.
+	// The same moment, if the clustering found one and it is wanted. It often is not: a burst is
+	// frequently the same frame twice, and two near-identical portraits side by side look like a
+	// rendering fault rather than a diptych. Whether the caller lets this through, and how different
+	// the two have to be, are both its decision — see Pairing.
+	if how.FromBurst {
+		if partner, ok := choose(bucket.Clusters[at].Members, usable, rng); ok {
+			return partner, true
+		}
+	}
+
+	event := s.opts.EventSpreadDays > 0 && bucket.SpreadDays <= s.opts.EventSpreadDays
+	if event || how.Reach == ReachAnywhere {
+		// One afternoon — or a collection whose owner would rather have the surprise. Everything in
+		// it is as related as everything else in it.
+		return choose(everything(), usable, rng)
+	}
+
+	// A collection, kept close: walk outwards from where this photograph sits, so the pair is the
+	// nearest photograph in time rather than one from the other end of a decade.
 	for step := 1; step < len(bucket.Clusters); step++ {
 		for _, i := range [2]int{at - step, at + step} {
 			if i < 0 || i >= len(bucket.Clusters) {
@@ -91,6 +103,26 @@ func (s *Sampler) Companion(pick Pick, rng *rand.Rand, taken func(immich.Asset) 
 		}
 	}
 	return immich.Asset{}, false
+}
+
+// How far a partner may be looked for in a collection.
+const (
+	// ReachNear takes the photograph next to it in time.
+	ReachNear = "near"
+	// ReachAnywhere takes any portrait from the album. A collection spans years, so this is a
+	// deliberate collision of two unrelated moments — which is either the charm of it or the
+	// problem with it, depending on the album.
+	ReachAnywhere = "anywhere"
+)
+
+// Pairing is how a partner may be found. It is the caller's policy rather than the sampler's,
+// because the answers depend on what a particular library looks like.
+type Pairing struct {
+	// FromBurst allows the partner to be another frame of the same moment.
+	FromBurst bool
+	// Reach is ReachNear or ReachAnywhere, for collections. Events ignore it: everything in an
+	// event is one afternoon, so "near" and "anywhere" are the same question.
+	Reach string
 }
 
 // choose picks one asset at random from those that qualify. Random rather than first, so a pairing

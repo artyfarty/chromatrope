@@ -58,6 +58,9 @@ type Diagnostics struct {
 	// ExcludedDisliked is how much of the pool somebody has thrown out. Unlike the vetoes above it
 	// never expires, so it is worth being able to see it growing.
 	ExcludedDisliked int
+	// Paired is how many slots ended up as two portraits rather than one.
+	Paired   int
+	PairTime time.Duration
 	// DroppedDuplicates and DroppedScreenshots are removed from the library outright, unlike the
 	// vetoes above, which only push a candidate aside for now.
 	DroppedDuplicates  int
@@ -558,7 +561,6 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	slots := make([]Slot, 0, opts.Slots)
 	sources := map[string]bool{}
 	ids := make([]string, 0, opts.Slots)
-	pairing := p.Frame().PairPortraits
 
 	for range opts.Slots {
 		pick, ok := sampler.Next()
@@ -579,21 +581,51 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 			Forced:    pick.Forced,
 		}
 
-		// A partner is drawn from the same album, and counts as drawn: the same photograph appearing
-		// twice in one batch — once beside another and once on its own — would read as a mistake.
-		if pairing > 0 && rng.Float64() < pairing {
-			if partner, found := sampler.Companion(pick, rng, func(a immich.Asset) bool {
-				return drawnNow[a.ID] || disliked[a.ID]
-			}); found {
-				drawnNow[partner.ID] = true
-				ids = append(ids, partner.ID)
-				slot.Companion = &partner
-			}
-		}
 		slots = append(slots, slot)
 	}
 
 	diag.DrawTime = time.Since(stage)
+
+	// Partners, once the slots are settled.
+	//
+	// A second pass rather than inside the loop, because the interesting check needs a query: a
+	// burst's neighbour is frequently the same photograph twice, and two near-identical portraits
+	// side by side look like a rendering fault rather than a diptych. Asking the embeddings which
+	// candidates are near-duplicates of the subject is the only way to tell, and it is one vector
+	// query per pair — worth doing deliberately rather than by accident in the middle of drawing.
+	stage = time.Now()
+	frame := p.Frame()
+	how := selection.Pairing{FromBurst: frame.PairsFromBursts(), Reach: frame.PairReach}
+	for i := range slots {
+		if frame.PairPortraits <= 0 || !slots[i].Asset.IsPortrait() ||
+			rng.Float64() >= frame.PairPortraits {
+			continue
+		}
+
+		tooAlike := map[string]bool{}
+		if frame.PairMinDistance > 0 {
+			near, err := p.src.SimilarTo(ctx, []string{slots[i].Asset.ID}, 24, frame.PairMinDistance)
+			if err != nil {
+				return nil, Diagnostics{}, err
+			}
+			tooAlike = near
+		}
+
+		partner, found := sampler.Companion(slots[i].Asset, slots[i].SourceKey, how, rng,
+			func(a immich.Asset) bool {
+				// Already in this batch, thrown out, or so like the subject that showing both would
+				// read as a mistake.
+				return drawnNow[a.ID] || disliked[a.ID] || tooAlike[a.ID]
+			})
+		if !found {
+			continue
+		}
+		drawnNow[partner.ID] = true
+		ids = append(ids, partner.ID)
+		slots[i].Companion = &partner
+		diag.Paired++
+	}
+	diag.PairTime = time.Since(stage)
 
 	// Faces come back for the whole batch in one query — the cost that made face bias impractical
 	// over the HTTP API is simply gone here.

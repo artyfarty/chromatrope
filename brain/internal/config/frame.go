@@ -95,6 +95,18 @@ type Frame struct {
 	// column between two margins; two of them side by side is the arrangement the shape was asking
 	// for. Not always, because a wall of diptychs is its own kind of monotony.
 	PairPortraits float64 `yaml:"pair_portraits" json:"pair_portraits"`
+	// PairFromBurst allows the partner to be another frame of the same moment. Often it should not
+	// be: a burst is frequently the same frame twice, and two near-identical portraits side by side
+	// look like a rendering fault rather than a diptych.
+	PairFromBurst *bool `yaml:"pair_from_burst" json:"pair_from_burst"`
+	// PairMinDistance is how visually different the two have to be, as a cosine distance over the
+	// library's own embeddings. Near-duplicates sit around 0.05 and the population median is 0.45,
+	// so a small number here is enough to throw out the pairs that were the same photograph twice.
+	// 0 turns the check off, which also saves a vector query per pair.
+	PairMinDistance float64 `yaml:"pair_min_distance" json:"pair_min_distance"`
+	// PairReach is "near" or "anywhere", for collections: the photograph next to it in time, or any
+	// portrait from the album. Events ignore it — everything in an event is one afternoon.
+	PairReach string `yaml:"pair_reach" json:"pair_reach"`
 
 	// Backdrop fills the space a photo does not cover: "blur" enlarges and blurs the photo itself,
 	// "black" leaves it empty.
@@ -171,6 +183,10 @@ type Widget struct {
 	// as sitting at a desk, and no single default is right for both.
 	Scale float64 `yaml:"scale" json:"scale"`
 }
+
+// PairsFromBursts resolves the tri-state pointer. Defaults to true, because the similarity check
+// below it is what makes bursts usable rather than the burst itself being the problem.
+func (f Frame) PairsFromBursts() bool { return f.PairFromBurst == nil || *f.PairFromBurst }
 
 // Slots are the four corners a widget can occupy.
 var Slots = []string{"top-left", "top-right", "bottom-left", "bottom-right"}
@@ -250,16 +266,20 @@ func FrameDefaults() Frame {
 		// A little over half again is about where enlargement stops being invisible on a television.
 		// It leaves modern photographs untouched — a 24-megapixel frame is being *reduced* — and
 		// catches the 960x1280 telephone era, which is what this is for.
-		PanMaxUpscale:  1.5,
-		PanMinWidth:    0.55,
-		PairPortraits:  0.5,
-		FaceBias:       FaceBiasEnd,
-		FaceBiasWindow: 0.55,
-		Backdrop:       "blur",
-		OverlayDrift:   true,
-		DriftAmplitude: 24,
-		DriftPeriod:    Duration(4 * time.Minute),
-		EdgeMargin:     2.5,
+		PanMaxUpscale: 1.5,
+		PanMinWidth:   0.55,
+		PairPortraits: 0.5,
+		// Bursts are allowed, but only through the similarity check — which is what makes them
+		// usable at all, since the frame next to a portrait is so often the same portrait.
+		PairMinDistance: 0.08,
+		PairReach:       "near",
+		FaceBias:        FaceBiasEnd,
+		FaceBiasWindow:  0.55,
+		Backdrop:        "blur",
+		OverlayDrift:    true,
+		DriftAmplitude:  24,
+		DriftPeriod:     Duration(4 * time.Minute),
+		EdgeMargin:      2.5,
 		// Nothing behind the widgets by default. The photograph is the product; a panel over it is
 		// a thing to reach for when a particular wall needs it, not the starting point.
 		WidgetBackground: 0,
@@ -309,6 +329,10 @@ func (f *Frame) Normalise() {
 	}
 	f.PanMinWidth = clamp(f.PanMinWidth, 0, 1)
 	f.PairPortraits = clamp(f.PairPortraits, 0, 1)
+	f.PairMinDistance = clamp(f.PairMinDistance, 0, 1)
+	if f.PairReach != "anywhere" {
+		f.PairReach = "near"
+	}
 	f.WidgetBackground = clamp(f.WidgetBackground, 0, 1)
 	f.EdgeMargin = clamp(f.EdgeMargin, 0, 12)
 

@@ -389,6 +389,25 @@
 				rather than alone. A portrait on a wide screen is either cropped to a third of itself
 				or a column between two margins; two of them is the shape the screen was asking for.</div>
 			</label>
+			<label class="check">
+				<input type="checkbox" id="pair_from_burst">
+				<span>Pair from the same burst</span>
+			</label>
+			<label>
+				<div class="label-row"><span>Pair must differ by</span><span id="pair_min_distance-v"></span></div>
+				<input type="range" id="pair_min_distance" min="0" max="0.3" step="0.01">
+				<div class="hint">A burst is often the same frame twice, and two near-identical
+				portraits side by side look like a fault rather than a diptych. Near-duplicates sit
+				around 0.05. 0 turns the check off and saves a query per pair.</div>
+			</label>
+			<label>
+				<div class="label-row"><span>Partner in a collection</span></div>
+				<select id="pair_reach">
+					<option value="near">the one next to it in time</option>
+					<option value="anywhere">anywhere in the album</option>
+				</select>
+				<div class="hint">Events ignore this — everything in one is the same afternoon.</div>
+			</label>
 			<label>
 				<div class="label-row"><span>Pan enlargement limit</span><span id="pan_max_upscale-v"></span></div>
 				<input type="range" id="pan_max_upscale" min="0" max="4" step="0.1">
@@ -585,6 +604,8 @@ const FRAME_KNOBS = [
 	{ id: 'edge_margin', kind: 'float', label: (v) => v.toFixed(2) + '%' },
 	{ id: 'pan_max_upscale', kind: 'float', label: (v) => (v === 0 ? 'no limit' : v.toFixed(1) + '×') },
 	{ id: 'pan_min_width', kind: 'float', label: (v) => Math.round(v * 100) + '%' },
+	{ id: 'pair_min_distance', kind: 'float',
+	  label: (v) => (v === 0 ? 'off' : v.toFixed(2)) },
 	{ id: 'pair_portraits', kind: 'float',
 	  label: (v) => (v === 0 ? 'never' : v === 1 ? 'always' : Math.round(v * 100) + '%') },
 ];
@@ -603,6 +624,9 @@ function writeFrame(f) {
 	$('pan_max_upscale').value = f.pan_max_upscale ?? 1.5;
 	$('pan_min_width').value = f.pan_min_width ?? 0.55;
 	$('pair_portraits').value = f.pair_portraits ?? 0.5;
+	$('pair_from_burst').checked = f.pair_from_burst !== false;
+	$('pair_min_distance').value = f.pair_min_distance ?? 0.08;
+	$('pair_reach').value = f.pair_reach || 'near';
 	FRAME_KNOBS.forEach(syncLabel);
 }
 
@@ -626,6 +650,9 @@ function readFrame() {
 	f.pan_max_upscale = parseFloat($('pan_max_upscale').value);
 	f.pan_min_width = parseFloat($('pan_min_width').value);
 	f.pair_portraits = parseFloat($('pair_portraits').value);
+	f.pair_from_burst = $('pair_from_burst').checked;
+	f.pair_min_distance = parseFloat($('pair_min_distance').value);
+	f.pair_reach = $('pair_reach').value;
 	return f;
 }
 
@@ -703,6 +730,7 @@ async function showPlan() {
 			<span><b>${d.moments.toLocaleString()}</b> moments from ${d.pool_assets.toLocaleString()} photos</span>
 			<span>vetoed <b>${d.excluded_recent}</b> recent, <b>${d.excluded_similar}</b> look-alikes</span>
 			<span>dropped <b>${d.dropped_duplicates}</b> duplicates, <b>${d.dropped_screenshots}</b> screenshots</span>
+			<span><b>${d.paired || 0}</b> paired</span>
 			<span>${t.total} ms (library ${t.library}, similarity ${t.similarity}, draw ${t.draw})</span>
 		</div>
 		<div class="grid">${cards}</div>
