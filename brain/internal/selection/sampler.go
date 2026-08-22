@@ -246,7 +246,7 @@ func (s *Sampler) Next() (Pick, bool) {
 			return Pick{}, false
 		}
 		cluster := b.Clusters[ci]
-		key := b.Key + "#" + cluster.Start.String()
+		key := clusterKey(b.Key, cluster)
 
 		share := 0.0
 		if s.total > 0 {
@@ -309,6 +309,19 @@ func (s *Sampler) draw() (Bucket, int, bool) {
 		}
 	}
 	return Bucket{}, 0, false
+}
+
+// clusterKey identifies one moment inside one bucket — the unit "do not show this twice" is really
+// about, since a burst is one thing photographed several times.
+func clusterKey(bucketKey string, c Cluster) string {
+	return bucketKey + "#" + c.Start.String()
+}
+
+// MomentDrawn reports whether this batch has already taken a photograph from that moment. The
+// pairing pass needs it: it runs after the draw and would otherwise happily put the frame taken four
+// minutes later beside a different slot, which reads as the same photograph twice.
+func (s *Sampler) MomentDrawn(bucketKey string, c Cluster) bool {
+	return s.recentSet[clusterKey(bucketKey, c)]
 }
 
 func (s *Sampler) remember(key string) {

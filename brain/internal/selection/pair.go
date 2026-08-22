@@ -62,10 +62,21 @@ func (s *Sampler) Companion(subject immich.Asset, bucketKey string, how Pairing,
 			(how.Suits == nil || how.Suits(a))
 	}
 
+	// A moment some other slot has already drawn from is off limits, however well it would fit.
+	// Burst clustering splits a long session into chunks, so the frame four minutes later is a
+	// different cluster and an entirely legitimate candidate — and putting it beside a slot while
+	// another slot is showing its neighbour is the same photograph twice as far as anyone watching
+	// is concerned. The subject's own moment is exempt: that is the burst pairing, on purpose.
+	free := func(i int) bool {
+		return i == at || !s.MomentDrawn(bucketKey, bucket.Clusters[i])
+	}
+
 	everything := func() []immich.Asset {
 		pool := make([]immich.Asset, 0, 64)
-		for _, c := range bucket.Clusters {
-			pool = append(pool, c.Members...)
+		for i, c := range bucket.Clusters {
+			if free(i) {
+				pool = append(pool, c.Members...)
+			}
 		}
 		return pool
 	}
@@ -91,7 +102,7 @@ func (s *Sampler) Companion(subject immich.Asset, bucketKey string, how Pairing,
 	// nearest photograph in time rather than one from the other end of a decade.
 	for step := 1; step < len(bucket.Clusters); step++ {
 		for _, i := range [2]int{at - step, at + step} {
-			if i < 0 || i >= len(bucket.Clusters) {
+			if i < 0 || i >= len(bucket.Clusters) || !free(i) {
 				continue
 			}
 			if partner, ok := choose(bucket.Clusters[i].Members, usable, rng); ok {
