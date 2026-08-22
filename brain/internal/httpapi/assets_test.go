@@ -91,6 +91,63 @@ func TestTheConsoleAgreesWithTheBrainAboutWhatNativeOmits(t *testing.T) {
 	}
 }
 
+// Anything hidden with the `hidden` attribute has to actually be hidden.
+//
+// The browser hides it with `[hidden] { display: none }` from its own stylesheet, and *any* rule of
+// ours that gives that element a display beats it, because a class or id selector outranks a bare
+// attribute one. The symptom is horrible precisely because nothing looks broken: the login form
+// stayed on screen after a login that had entirely worked — photographs loading behind it, the
+// console built, and a door still shut.
+func TestWhatIsHiddenIsHidden(t *testing.T) {
+	srv := httptest.NewServer(assets())
+	defer srv.Close()
+
+	styles := get(t, srv.URL+"/console.css", http.StatusOK) +
+		get(t, srv.URL+"/player.css", http.StatusOK)
+
+	// Every element in either document that is hidden by attribute, and how it is selected.
+	element := regexp.MustCompile(`<[a-z]+[^>]*\bhidden\b[^>]*>`)
+	attr := func(tag, name string) string {
+		m := regexp.MustCompile(name + `="([^"]*)"`).FindStringSubmatch(tag)
+		if m == nil {
+			return ""
+		}
+		return m[1]
+	}
+
+	for _, doc := range []string{"/index.html", "/frame.html"} {
+		for _, tag := range element.FindAllString(get(t, srv.URL+doc, http.StatusOK), -1) {
+			selectors := []string{}
+			if id := attr(tag, "id"); id != "" {
+				selectors = append(selectors, "#"+id)
+			}
+			for _, class := range strings.Fields(attr(tag, "class")) {
+				selectors = append(selectors, "."+class)
+			}
+
+			for _, selector := range selectors {
+				// The selector, and not one that merely starts with it: `.gate-card` is a
+				// different element from `.gate`, and a word boundary alone says they are the
+				// same because a hyphen is a boundary.
+				exactly := regexp.QuoteMeta(selector) + `(?:[^-\w]|$)`
+
+				// Does anything give this element a display of its own?
+				gives := regexp.MustCompile(`(?s)` + exactly + `[^{}]*\{[^}]*display\s*:`)
+				if !gives.MatchString(styles) {
+					continue
+				}
+				// Then it has to say how to hide it.
+				says := regexp.MustCompile(regexp.QuoteMeta(selector) + `\[hidden\]`)
+				if !says.MatchString(styles) {
+					t.Errorf("%s: %s has a display rule and is hidden by attribute, but nothing "+
+						"says %s[hidden] { display: none } — the attribute will not win",
+						doc, selector, selector)
+				}
+			}
+		}
+	}
+}
+
 // A deployed renderer reaches a television because the hash changed, so the hash has to notice.
 func TestRendererVersionIsStableAndShort(t *testing.T) {
 	first := rendererVersion()

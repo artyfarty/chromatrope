@@ -95,6 +95,11 @@ button:disabled { opacity: .5; cursor: default; }
 /* The door. Over everything, because there is nothing behind it to look at yet. */
 .gate { position: fixed; inset: 0; z-index: 200; display: flex;
         align-items: center; justify-content: center; background: var(--bg); }
+/* Any rule that gives an element a `display` beats the `[hidden] { display: none }` the browser
+   supplies, because a class selector outranks it — so hiding this one has to be said out loud.
+   The symptom was a login form that stayed on screen after a login that had entirely worked:
+   photographs loading in the background, the console built behind it, and a door still shut. */
+.gate[hidden] { display: none; }
 .gate-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
              padding: 28px 30px 26px; width: 340px; box-shadow: 0 24px 60px rgba(0, 0, 0, .5); }
 .gate-card h1 { margin: 0 0 4px; font-size: 22px; }

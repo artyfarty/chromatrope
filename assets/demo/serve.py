@@ -296,6 +296,7 @@ def settings():
 
 
 ROUTES = {
+    "/api/devices": lambda q: {"devices": [], "pending": []},
     "/api/status": lambda q: status(),
     "/api/albums": lambda q: albums(),
     "/api/buckets": lambda q: buckets(),
@@ -321,6 +322,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         self.rfile.read(length)
+        # Signing in always works here. This stands in for the real thing so the console's own
+        # login can be exercised without an Immich server and without anybody's password.
+        if self.path.split("?")[0] == "/api/session":
+            return self.json({"user": "demo@example.invalid", "name": "Demo"})
         self.send_response(204)
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -335,6 +340,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(strip(params.get("source", "film"), params.get("asset_id", "")))
         if path in ROUTES:
             return self.json(ROUTES[path](params))
+        if path == "/api/session":
+            # Signed in, unless the camera asked to see the door.
+            if "locked" in params:
+                self.send_response(401)
+                body = b'{"error":"not signed in","first_run":true}'
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                return self.wfile.write(body)
+            return self.json({"user": "demo@example.invalid", "name": "Demo"})
+
         if path.startswith("/api/"):
             # Including /api/events. The player would hold that stream open forever, and a headless
             # browser measuring virtual time would then never decide the page had settled.
@@ -454,6 +470,21 @@ DEMO_JS = r"""
                 try { animation.finish(); } catch (e) { /* leave it paused where it is */ }
             }
         }, seek !== null ? 2000 : Number(settle));
+    }
+
+    // Types into the login form and presses the button, so that the console's own door can be
+    // exercised by a camera that has no hands.
+    if (args.has('signin')) {
+        window.addEventListener('load', () => setTimeout(() => {
+            const form = document.getElementById('gate-form');
+            if (!form) return console.log('DEMO no gate on the page');
+            document.getElementById('gate-email').value = 'demo@example.invalid';
+            document.getElementById('gate-password').value = 'whatever';
+            console.log('DEMO submitting');
+            form.requestSubmit
+                ? form.requestSubmit()
+                : document.getElementById('gate-go').click();
+        }, 800));
     }
 
     // The plan is asked for by path, so the scene has to travel with it.
