@@ -258,30 +258,45 @@ function frameRender(slot) {
 	const other = frame.layer ? $('layer-a') : $('layer-b');
 	frame.layer ^= 1;
 
-	const url = slot.media.preview;
-	const move = planMotion(slot, f);
+	// One photograph or two. A slot is a row of panes either way, so nothing below has to know which
+	// it is — a pair is not a special case of a slot, it is a slot with two panes in it.
+	//
+	// The two travel in opposite directions. Both drifting the same way reads as one wide picture
+	// sliding past; against each other it reads as two, which is what it is.
+	const panes = slot.companion
+		? [{ photo: slot, direction: 1 }, { photo: slot.companion, direction: -1 }]
+		: [{ photo: slot, direction: undefined }];
+	const aspect = (window.innerWidth / panes.length) / window.innerHeight;
+	const moves = panes.map((p) => planMotion(p.photo, { ...f, panDirection: p.direction }, aspect));
 
-	el.innerHTML = `
-		${f.backdrop === 'blur' && !move.fills ? `<div class="backdrop" style="background-image:url('${url}')"></div>` : ''}
-		<img class="stand-in" src="${slot.media.thumbnail}" alt="">
-		<img class="photo" src="${url}" alt="">`;
+	el.innerHTML = `<div class="panes">${panes.map((p, i) => `
+		<div class="pane">
+			${f.backdrop === 'blur' && !moves[i].fills
+				? `<div class="backdrop" style="background-image:url('${p.photo.media.preview}')"></div>` : ''}
+			<img class="stand-in" src="${p.photo.media.thumbnail}" alt="">
+			<img class="photo" src="${p.photo.media.preview}" alt="">
+		</div>`).join('')}</div>`;
 
-	const img = el.querySelector('.photo');
-	const reveal = () => {
-		img.classList.add('ready');
-		const standIn = el.querySelector('.stand-in');
-		if (standIn) setTimeout(() => standIn.remove(), 500);
-	};
-	if (img.complete) reveal(); else img.addEventListener('load', reveal, { once: true });
-	const standIn = el.querySelector('.stand-in');
-	if (standIn) standIn.style.transform = move.from;
-	img.style.transition = 'none';
-	img.style.transform = move.from;
-	// Force the starting transform to be committed before the animated one replaces it, otherwise
-	// the browser collapses both into a single style change and nothing moves.
-	void img.offsetWidth;
-	img.style.transition = `transform ${move.seconds}s linear`;
-	img.style.transform = move.to;
+	el.querySelectorAll('.pane').forEach((pane, i) => {
+		const move = moves[i];
+		const img = pane.querySelector('.photo');
+		const standIn = pane.querySelector('.stand-in');
+
+		const reveal = () => {
+			img.classList.add('ready');
+			if (standIn) setTimeout(() => standIn.remove(), 500);
+		};
+		if (img.complete) reveal(); else img.addEventListener('load', reveal, { once: true });
+
+		if (standIn) standIn.style.transform = move.from;
+		img.style.transition = 'none';
+		img.style.transform = move.from;
+		// Force the starting transform to be committed before the animated one replaces it,
+		// otherwise the browser collapses both into a single style change and nothing moves.
+		void img.offsetWidth;
+		img.style.transition = `transform ${move.seconds}s linear`;
+		img.style.transform = move.to;
+	});
 
 	// The chrome is redrawn on a clock of its own: rebuilding it only when the photograph changes
 	// left a clock that could be most of a minute wrong, which is worse than having no clock.
@@ -307,12 +322,12 @@ function frameRender(slot) {
 // makes it exactly fill the screen, and everything beyond 1 is overflow to travel through. Panning
 // therefore goes along whichever axis overflows — vertical for a portrait, horizontal for a 4:3 on
 // a 16:9 screen — and its range is the overflow itself rather than an arbitrary percentage.
-function planMotion(slot, f) {
+function planMotion(slot, f, aspect) {
 	const seconds = parseDuration(f.dwell) + parseDuration(f.transition_time);
 	const still = { from: 'none', to: 'none', seconds, fills: false };
 	if (!slot.width || !slot.height) return still;
 
-	const frameAspect = window.innerWidth / window.innerHeight;
+	const frameAspect = aspect || (window.innerWidth / window.innerHeight);
 	const imgAspect = slot.width / slot.height;
 	const coverScale = imgAspect > frameAspect ? imgAspect / frameAspect : frameAspect / imgAspect;
 
@@ -333,8 +348,11 @@ function planMotion(slot, f) {
 	if (cap > 0) {
 		const dpr = window.devicePixelRatio || 1;
 		// How much this photograph is already being enlarged when merely fitted inside the screen.
+		// Against the pane's own share of the screen, not the whole of it: half a screen needs half
+		// the pixels, and a portrait that cannot fill a television may fill a column of one nicely.
+		const paneW = window.innerHeight * frameAspect;
 		const fitted = imgAspect > frameAspect
-			? (window.innerWidth * dpr) / slot.width
+			? (paneW * dpr) / slot.width
 			: (window.innerHeight * dpr) / slot.height;
 		const room = cap / fitted;
 
@@ -360,7 +378,10 @@ function planMotion(slot, f) {
 	const vertical = imgAspect < frameAspect;
 
 	let a = -travel, b = travel;
-	if (Math.random() < 0.5) [a, b] = [b, a]; // no fixed direction; the same photo should vary
+	// No fixed direction; the same photo should vary. Unless a caller has an opinion — a pair of
+	// portraits is asked to travel in opposite directions, which is the whole charm of showing two.
+	const flip = f.panDirection === undefined ? Math.random() < 0.5 : f.panDirection < 0;
+	if (flip) [a, b] = [b, a];
 
 	// Face bias aims the move at the subject. The face position is a fraction of the photo, and the
 	// visible window is 1/scale of it, so the offset that centres the face is its distance from the

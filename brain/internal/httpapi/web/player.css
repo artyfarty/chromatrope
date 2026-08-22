@@ -17,6 +17,11 @@
 	#frame .layer { position: absolute; inset: 0; opacity: 0; transition: opacity var(--fade, 1.5s) ease-in-out;
 	                visibility: hidden; }
 	#frame .layer.show { opacity: 1; visibility: visible; }
+	/* A slot is a row of panes: one for an ordinary photograph, two for a pair of portraits. Nothing
+	   downstream has to know which — a pair is not a special case of a slot, it is a slot with two
+	   panes in it. */
+	#frame .panes { position: absolute; inset: 0; display: flex; gap: var(--pair-gap, 0.5vw); }
+	#frame .pane { position: relative; flex: 1; min-width: 0; overflow: hidden; }
 	#frame .backdrop { position: absolute; inset: 0; background-size: cover; background-position: center;
 	                   filter: blur(48px) brightness(.45); transform: scale(1.15); }
 	#frame .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;

@@ -90,6 +90,12 @@ type Frame struct {
 	// down the middle of the screen is fidgeting, not motion.
 	PanMinWidth float64 `yaml:"pan_min_width" json:"pan_min_width"`
 
+	// PairPortraits is how often a portrait is shown beside another one instead of alone, from 0 to
+	// 1. A portrait on a sixteen-by-nine screen is either cropped to a third of itself or shown as a
+	// column between two margins; two of them side by side is the arrangement the shape was asking
+	// for. Not always, because a wall of diptychs is its own kind of monotony.
+	PairPortraits float64 `yaml:"pair_portraits" json:"pair_portraits"`
+
 	// Backdrop fills the space a photo does not cover: "blur" enlarges and blurs the photo itself,
 	// "black" leaves it empty.
 	Backdrop string `yaml:"backdrop" json:"backdrop"`
@@ -246,6 +252,7 @@ func FrameDefaults() Frame {
 		// catches the 960x1280 telephone era, which is what this is for.
 		PanMaxUpscale:  1.5,
 		PanMinWidth:    0.55,
+		PairPortraits:  0.5,
 		FaceBias:       FaceBiasEnd,
 		FaceBiasWindow: 0.55,
 		Backdrop:       "blur",
@@ -301,6 +308,7 @@ func (f *Frame) Normalise() {
 		f.PanMaxUpscale = 0
 	}
 	f.PanMinWidth = clamp(f.PanMinWidth, 0, 1)
+	f.PairPortraits = clamp(f.PairPortraits, 0, 1)
 	f.WidgetBackground = clamp(f.WidgetBackground, 0, 1)
 	f.EdgeMargin = clamp(f.EdgeMargin, 0, 12)
 

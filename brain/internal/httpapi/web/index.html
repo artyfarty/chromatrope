@@ -353,6 +353,13 @@
 				</select>
 			</label>
 			<label>
+				<div class="label-row"><span>Pair portraits</span><span id="pair_portraits-v"></span></div>
+				<input type="range" id="pair_portraits" min="0" max="1" step="0.05">
+				<div class="hint">How often a portrait is shown beside another from the same album
+				rather than alone. A portrait on a wide screen is either cropped to a third of itself
+				or a column between two margins; two of them is the shape the screen was asking for.</div>
+			</label>
+			<label>
 				<div class="label-row"><span>Pan enlargement limit</span><span id="pan_max_upscale-v"></span></div>
 				<input type="range" id="pan_max_upscale" min="0" max="4" step="0.1">
 				<div class="hint">How far a photograph may be enlarged before the pan uses a narrower
@@ -555,6 +562,8 @@ const FRAME_KNOBS = [
 	{ id: 'edge_margin', kind: 'float', label: (v) => v.toFixed(2) + '%' },
 	{ id: 'pan_max_upscale', kind: 'float', label: (v) => (v === 0 ? 'no limit' : v.toFixed(1) + '×') },
 	{ id: 'pan_min_width', kind: 'float', label: (v) => Math.round(v * 100) + '%' },
+	{ id: 'pair_portraits', kind: 'float',
+	  label: (v) => (v === 0 ? 'never' : v === 1 ? 'always' : Math.round(v * 100) + '%') },
 ];
 
 function writeFrame(f) {
@@ -570,6 +579,7 @@ function writeFrame(f) {
 	$('edge_margin').value = f.edge_margin ?? 2.5;
 	$('pan_max_upscale').value = f.pan_max_upscale ?? 1.5;
 	$('pan_min_width').value = f.pan_min_width ?? 0.55;
+	$('pair_portraits').value = f.pair_portraits ?? 0.5;
 	FRAME_KNOBS.forEach(syncLabel);
 }
 
@@ -592,6 +602,7 @@ function readFrame() {
 	f.edge_margin = parseFloat($('edge_margin').value);
 	f.pan_max_upscale = parseFloat($('pan_max_upscale').value);
 	f.pan_min_width = parseFloat($('pan_min_width').value);
+	f.pair_portraits = parseFloat($('pair_portraits').value);
 	return f;
 }
 
@@ -648,6 +659,7 @@ async function showPlan() {
 		return `<div class="card" data-plan-slot="${i}">
 			<div class="frame">${img}${faces}
 				${slot.burst > 1 ? `<div class="badge">1 of ${slot.burst}</div>` : ''}
+				${slot.companion ? '<div class="badge right" style="right:6px;top:28px">pair</div>' : ''}
 				${slot.pool !== 'album' ? `<div class="badge right">${escapeHTML(slot.pool)}</div>` : ''}
 				${up !== null && up > 1 ? `<div class="badge soft${capped ? ' over' : ''}"
 					title="enlargement needed to fill the screen">${up.toFixed(1)}×</div>` : ''}

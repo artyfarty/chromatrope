@@ -1,0 +1,109 @@
+package selection
+
+import (
+	"math/rand/v2"
+
+	"chromatrope/brain/internal/immich"
+)
+
+// Companion picks a second portrait to stand beside this one.
+//
+// A portrait on a sixteen-by-nine screen is either cropped to a third of itself or shown as a
+// column between two blurred margins. Two of them side by side is the arrangement the shape was
+// asking for: each gets a half-screen frame that is very nearly its own aspect, so almost nothing is
+// cut and nothing is padded.
+//
+// Which second one depends on what the album is, because "another photograph from here" means
+// different things in different albums:
+//
+//   - **The same moment**, when the burst clustering found one. Two frames of the same instant
+//     belong together more than anything else could.
+//   - **The one next to it in time**, in a collection. A collection spans years, so its photographs
+//     are only related by being near each other; the neighbour is the relation.
+//   - **Anything else from the album**, in an event. An event is one afternoon — every photograph in
+//     it is already about the same thing, so picking the temporal neighbour would only ever produce
+//     the frame taken four seconds later, which is the burst case again.
+//
+// Returns false when nothing suitable is left, and the slot is shown alone. That is not a failure:
+// an album with one portrait in it has no pair to make.
+func (s *Sampler) Companion(pick Pick, rng *rand.Rand, taken func(immich.Asset) bool) (immich.Asset, bool) {
+	if !pick.Asset.IsPortrait() {
+		return immich.Asset{}, false
+	}
+
+	var bucket *Bucket
+	for i := range s.buckets {
+		if s.buckets[i].Key == pick.BucketKey {
+			bucket = &s.buckets[i]
+			break
+		}
+	}
+	if bucket == nil {
+		return immich.Asset{}, false
+	}
+
+	// Where in the album this photograph sits.
+	at := -1
+	for i, c := range bucket.Clusters {
+		for _, a := range c.Members {
+			if a.ID == pick.Asset.ID {
+				at = i
+				break
+			}
+		}
+		if at >= 0 {
+			break
+		}
+	}
+	if at < 0 {
+		return immich.Asset{}, false
+	}
+
+	usable := func(a immich.Asset) bool {
+		return a.ID != pick.Asset.ID && a.IsPortrait() && (taken == nil || !taken(a))
+	}
+
+	// The same moment, if the clustering found one.
+	if partner, ok := choose(bucket.Clusters[at].Members, usable, rng); ok {
+		return partner, true
+	}
+
+	event := s.opts.EventSpreadDays > 0 && bucket.SpreadDays <= s.opts.EventSpreadDays
+	if event {
+		// One afternoon: anything from it is as related as anything else from it.
+		pool := make([]immich.Asset, 0, 64)
+		for _, c := range bucket.Clusters {
+			pool = append(pool, c.Members...)
+		}
+		return choose(pool, usable, rng)
+	}
+
+	// A collection: walk outwards from where this photograph sits, so the pair is the nearest
+	// photograph in time rather than one from the other end of a decade.
+	for step := 1; step < len(bucket.Clusters); step++ {
+		for _, i := range [2]int{at - step, at + step} {
+			if i < 0 || i >= len(bucket.Clusters) {
+				continue
+			}
+			if partner, ok := choose(bucket.Clusters[i].Members, usable, rng); ok {
+				return partner, true
+			}
+		}
+	}
+	return immich.Asset{}, false
+}
+
+// choose picks one asset at random from those that qualify. Random rather than first, so a pairing
+// that comes up twice is not the same pairing twice.
+func choose(from []immich.Asset, ok func(immich.Asset) bool, rng *rand.Rand) (immich.Asset, bool) {
+	eligible := make([]immich.Asset, 0, len(from))
+	for _, a := range from {
+		if ok(a) {
+			eligible = append(eligible, a)
+		}
+	}
+	if len(eligible) == 0 {
+		return immich.Asset{}, false
+	}
+	return eligible[rng.IntN(len(eligible))], true
+}

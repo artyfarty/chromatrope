@@ -56,6 +56,10 @@ type slot struct {
 
 	Media mediaURLs `json:"media"`
 
+	// Companion is a second portrait to show beside this one. Present only when the frame asked for
+	// pairs and the album had one to offer — see selection/pair.go for which one.
+	Companion *companion `json:"companion,omitempty"`
+
 	// Verdict is what somebody has already said about this photograph, so the frame's menu can offer
 	// to take it back rather than only to say it again.
 	Verdict string `json:"verdict,omitempty"`
@@ -63,6 +67,16 @@ type slot struct {
 	// Why explains the choice. A slideshow that shows an unexpected photo is impossible to argue
 	// with unless it can say how likely that source was and what it turned down first.
 	Why why `json:"why"`
+}
+
+type companion struct {
+	AssetID   string    `json:"asset_id"`
+	TakenAt   time.Time `json:"taken_at"`
+	Width     int       `json:"width"`
+	Height    int       `json:"height"`
+	ThumbHash string    `json:"thumbhash,omitempty"`
+	Faces     []face    `json:"faces,omitempty"`
+	Media     mediaURLs `json:"media"`
 }
 
 type why struct {
@@ -154,6 +168,24 @@ func planDTO(slots []playlist.Slot, diag playlist.Diagnostics, frame config.Fram
 				Preview:   "/media/" + s.Asset.ID + "?size=preview",
 				Thumbnail: "/media/" + s.Asset.ID + "?size=thumbnail",
 			},
+		}
+		if s.Companion != nil {
+			c := &companion{
+				AssetID:   s.Companion.ID,
+				TakenAt:   s.Companion.TakenAt,
+				Width:     s.Companion.Width,
+				Height:    s.Companion.Height,
+				ThumbHash: encodeThumbHash(s.Companion.ThumbHash),
+				Media: mediaURLs{
+					Preview:   "/media/" + s.Companion.ID + "?size=preview",
+					Thumbnail: "/media/" + s.Companion.ID + "?size=thumbnail",
+				},
+			}
+			for _, f := range s.CompanionFaces {
+				x, y, w, h := f.Rect()
+				c.Faces = append(c.Faces, face{X: x, Y: y, W: w, H: h, Area: f.Area()})
+			}
+			item.Companion = c
 		}
 		item.Why = why{SourceShare: s.Share, Burst: s.Burst, Forced: s.Forced}
 		for _, p := range s.Passed {

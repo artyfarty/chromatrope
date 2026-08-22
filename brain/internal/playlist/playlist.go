@@ -40,6 +40,11 @@ type Slot struct {
 	// Verdict is what somebody has already said about this photograph, so a frame can offer to take
 	// it back rather than only to say it again.
 	Verdict string
+
+	// Companion is a second portrait shown beside the first, when the frame asked for pairs and the
+	// album had one to offer. Nil is the ordinary case.
+	Companion      *immich.Asset
+	CompanionFaces []immich.Face
 }
 
 // Diagnostics is what the admin UI shows to explain a plan. Every number here answers a question
@@ -505,6 +510,7 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	slots := make([]Slot, 0, opts.Slots)
 	sources := map[string]bool{}
 	ids := make([]string, 0, opts.Slots)
+	pairing := p.Frame().PairPortraits
 
 	for range opts.Slots {
 		pick, ok := sampler.Next()
@@ -514,7 +520,7 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 		drawnNow[pick.Asset.ID] = true
 		sources[pick.Bucket] = true
 		ids = append(ids, pick.Asset.ID)
-		slots = append(slots, Slot{
+		slot := Slot{
 			Asset:     pick.Asset,
 			Source:    pick.Bucket,
 			SourceKey: pick.BucketKey,
@@ -523,7 +529,20 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 			Share:     pick.Share,
 			Passed:    pick.Passed,
 			Forced:    pick.Forced,
-		})
+		}
+
+		// A partner is drawn from the same album, and counts as drawn: the same photograph appearing
+		// twice in one batch — once beside another and once on its own — would read as a mistake.
+		if pairing > 0 && rng.Float64() < pairing {
+			if partner, found := sampler.Companion(pick, rng, func(a immich.Asset) bool {
+				return drawnNow[a.ID] || disliked[a.ID]
+			}); found {
+				drawnNow[partner.ID] = true
+				ids = append(ids, partner.ID)
+				slot.Companion = &partner
+			}
+		}
+		slots = append(slots, slot)
 	}
 
 	diag.DrawTime = time.Since(stage)
@@ -537,6 +556,9 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	}
 	for i := range slots {
 		slots[i].Faces = faces[slots[i].Asset.ID]
+		if slots[i].Companion != nil {
+			slots[i].CompanionFaces = faces[slots[i].Companion.ID]
+		}
 		if liked[slots[i].Asset.ID] {
 			slots[i].Verdict = store.VerdictLike
 		}
