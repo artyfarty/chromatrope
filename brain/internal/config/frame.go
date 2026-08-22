@@ -100,9 +100,12 @@ type Frame struct {
 	// look like a rendering fault rather than a diptych.
 	PairFromBurst *bool `yaml:"pair_from_burst" json:"pair_from_burst"`
 	// PairMinDistance is how visually different the two have to be, as a cosine distance over the
-	// library's own embeddings. Near-duplicates sit around 0.05 and the population median is 0.45,
-	// so a small number here is enough to throw out the pairs that were the same photograph twice.
-	// 0 turns the check off, which also saves a vector query per pair.
+	// library's own embeddings. 0 turns the check off, which also saves a vector query per pair.
+	//
+	// The number was measured rather than reasoned about, and the reasoning was wrong: exact
+	// near-duplicates sit around 0.05, so 0.05 looked like the obvious threshold and did nothing at
+	// all. A burst of a *portrait session* has real pose variation and lands nearer 0.15 — which is
+	// where the same-minute pairs actually start disappearing.
 	PairMinDistance float64 `yaml:"pair_min_distance" json:"pair_min_distance"`
 	// PairReach is "near" or "anywhere", for collections: the photograph next to it in time, or any
 	// portrait from the album. Events ignore it — everything in an event is one afternoon.
@@ -271,7 +274,7 @@ func FrameDefaults() Frame {
 		PairPortraits: 0.5,
 		// Bursts are allowed, but only through the similarity check — which is what makes them
 		// usable at all, since the frame next to a portrait is so often the same portrait.
-		PairMinDistance: 0.08,
+		PairMinDistance: 0.15,
 		PairReach:       "near",
 		FaceBias:        FaceBiasEnd,
 		FaceBiasWindow:  0.55,
