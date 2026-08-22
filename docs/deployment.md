@@ -71,3 +71,20 @@ rather than silent. If Immich moves something the brain depends on, it refuses t
 what moved, instead of quietly serving an empty pool. See
 [immich-integration.md](immich-integration.md) for what is checked and why the default privileges
 grant matters for new tables.
+
+## When Docker Hub is unreachable
+
+The image builds `FROM golang:…-alpine` and `FROM alpine:…`, and a NAS that cannot reach
+`registry-1.docker.io` fails the build with `EOF` on a `HEAD` request while everything else on the
+network is fine — GitHub, Gitea and the LAN all answered normally when this happened.
+
+Pull the same images from Google's mirror and tag them under the names the Dockerfile asks for. No
+repository change, because the outage is not a property of the project:
+
+```sh
+for img in golang:<version>-alpine alpine:<version>; do
+  docker pull mirror.gcr.io/library/$img && docker tag mirror.gcr.io/library/$img $img
+done
+```
+
+The build then finds them locally and never asks the registry.
