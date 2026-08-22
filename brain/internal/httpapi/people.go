@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 )
 
@@ -56,6 +58,42 @@ func (s *Server) people(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	ok(w, out)
+}
+
+// setFaceWeight is the remote's end of the same list the console edits: from the sofa the only
+// useful setting is zero, but it writes to the same map so there is one place the answer lives.
+func (s *Server) setFaceWeight(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Person string   `json:"person"`
+		Weight *float64 `json:"weight"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.Person == "" {
+		fail(w, http.StatusBadRequest, errors.New("person is required"))
+		return
+	}
+
+	sel := s.planner.Settings()
+	if sel.FaceWeights == nil {
+		sel.FaceWeights = map[string]float64{}
+	}
+	if body.Weight == nil || *body.Weight == 1 {
+		delete(sel.FaceWeights, body.Person)
+	} else {
+		sel.FaceWeights[body.Person] = *body.Weight
+	}
+
+	if err := s.planner.UpdateSettings(r.Context(), sel); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	// Who is eligible has changed, so the batch every screen is holding was chosen under rules that
+	// no longer apply.
+	s.events_.publish("selection")
+	ok(w, map[string]any{"person": body.Person, "weight": faceWeight(s.planner.Settings().FaceWeights, body.Person)})
 }
 
 func faceWeight(weights map[string]float64, id string) float64 {

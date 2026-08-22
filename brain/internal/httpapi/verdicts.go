@@ -197,8 +197,7 @@ func (s *Server) strip(w http.ResponseWriter, r *http.Request) {
 		}
 		boxes := []face{}
 		for _, f := range strip.Faces[a.ID] {
-			x, y, fw, fh := f.Rect()
-			boxes = append(boxes, face{X: x, Y: y, W: fw, H: fh, Area: f.Area()})
+			boxes = append(boxes, faceDTO(f))
 		}
 		item["faces"] = boxes
 		frames = append(frames, item)

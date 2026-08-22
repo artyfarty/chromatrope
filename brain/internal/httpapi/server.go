@@ -148,6 +148,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/shown", s.shown)
 
 	mux.HandleFunc("GET /api/people", s.people)
+	mux.HandleFunc("POST /api/people/weight", s.setFaceWeight)
 
 	mux.HandleFunc("GET /media/person/{id}", s.servePersonFace)
 	mux.HandleFunc("GET /media/{id}", s.serveMedia)

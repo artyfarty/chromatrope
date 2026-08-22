@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"chromatrope/brain/internal/config"
+	"chromatrope/brain/internal/immich"
 	"chromatrope/brain/internal/playlist"
 	"chromatrope/brain/internal/selection"
 )
@@ -97,6 +98,10 @@ type face struct {
 	W    float64 `json:"w"`
 	H    float64 `json:"h"`
 	Area float64 `json:"area"`
+	// Person is who Immich thinks this is. It is what turns a rectangle into something a remote can
+	// act on: without it a face box is decoration.
+	Person string `json:"person,omitempty"`
+	Name   string `json:"name,omitempty"`
 }
 
 type mediaURLs struct {
@@ -182,8 +187,7 @@ func planDTO(slots []playlist.Slot, diag playlist.Diagnostics, frame config.Fram
 				},
 			}
 			for _, f := range s.CompanionFaces {
-				x, y, w, h := f.Rect()
-				c.Faces = append(c.Faces, face{X: x, Y: y, W: w, H: h, Area: f.Area()})
+				c.Faces = append(c.Faces, faceDTO(f))
 			}
 			item.Companion = c
 		}
@@ -192,12 +196,16 @@ func planDTO(slots []playlist.Slot, diag playlist.Diagnostics, frame config.Fram
 			item.Why.Passed = append(item.Why.Passed, rejection{Source: p.Bucket, Reason: p.Reason})
 		}
 		for _, f := range s.Faces {
-			x, y, w, h := f.Rect()
-			item.Faces = append(item.Faces, face{X: x, Y: y, W: w, H: h, Area: f.Area()})
+			item.Faces = append(item.Faces, faceDTO(f))
 		}
 		out.Slots = append(out.Slots, item)
 	}
 	return out
+}
+
+func faceDTO(f immich.Face) face {
+	x, y, w, h := f.Rect()
+	return face{X: x, Y: y, W: w, H: h, Area: f.Area(), Person: f.PersonID, Name: f.PersonName}
 }
 
 func manualWeight(manual map[string]float64, key string) float64 {

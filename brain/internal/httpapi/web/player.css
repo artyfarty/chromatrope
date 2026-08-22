@@ -255,3 +255,29 @@
 		text-align: center; font-size: 1.5vh; opacity: .75; margin-top: .8vh;
 		text-shadow: 0 2px 12px rgba(0, 0, 0, .9);
 	}
+
+	/* Choosing a face is looking, not matching names to faces: each person is ringed where they
+	   actually are in the photograph. */
+	#frame .faces { position: absolute; inset: 0; display: none; }
+	#frame .faces.on { display: block; }
+	#frame .faces .ring {
+		position: absolute; border: .3vh solid rgba(255, 255, 255, .35); border-radius: .6vw;
+		box-shadow: 0 0 0 40vmax rgba(0, 0, 0, .06);
+		transition: border-color .15s, transform .15s;
+	}
+	#frame .faces .ring.on {
+		border-color: var(--accent, #d7a25f); transform: scale(1.06);
+		box-shadow: 0 0 0 40vmax rgba(0, 0, 0, .45), 0 0 3vh rgba(0, 0, 0, .7);
+	}
+	#frame .faces .ring .who {
+		position: absolute; left: 50%; bottom: -3.4vh; transform: translateX(-50%);
+		font-size: 1.7vh; white-space: nowrap; opacity: .55;
+		text-shadow: 0 2px 12px rgba(0, 0, 0, .9);
+	}
+	#frame .faces .ring.on .who { opacity: 1; font-weight: 600; }
+	#frame .faces .face-hint {
+		position: absolute; bottom: 2.6vh; left: 50%; transform: translateX(-50%);
+		font-size: 1.6vh; background: rgba(0, 0, 0, .68); padding: .8vh 1.8vw;
+		border-radius: 999px; white-space: nowrap;
+	}
+	#frame .faces .face-hint b { font-weight: 600; opacity: .65; }

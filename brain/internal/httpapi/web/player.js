@@ -1036,12 +1036,32 @@ const MENU = [
 	  hint: 'remembered; nothing else, for now' },
 	{ id: 'dislike', label: 'Never again', glyph: '⊘',
 	  hint: 'off every frame in the house, immediately' },
+	{ id: 'faces', label: 'Never this face', glyph: '☻',
+	  hint: 'pick somebody in the photograph', needsFaces: true },
 	{ id: 'pause', label: 'Pause', glyph: '❙❙', hint: 'hold this photograph' },
 ];
 
+// Everybody Immich recognised in what is on screen, both halves of a pair. Unclustered faces are
+// left out: there is nobody to ban, only a rectangle.
+function peopleOnScreen() {
+	const slot = frame.current;
+	if (!slot) return [];
+	const seen = new Set();
+	const out = [];
+	for (const [pane, photo] of [[0, slot], [1, slot.companion]]) {
+		for (const f of (photo && photo.faces) || []) {
+			if (!f.person || seen.has(f.person)) continue;
+			seen.add(f.person);
+			out.push({ ...f, pane, panes: slot.companion ? 2 : 1 });
+		}
+	}
+	// Biggest first, because the person a photograph is *of* is the one to reach for.
+	return out.sort((a, b) => b.area - a.area);
+}
+
 function openMenu() {
 	if (!frame.current) return;
-	frame.menu = { at: 0, verdict: frame.verdicts[frame.current.asset_id] || null };
+	frame.menu = { at: 0, items: MENU.filter((m) => !m.needsFaces || peopleOnScreen().length) };
 	renderMenu();
 	host('setInteractive', true);
 	nudgeIdle(exitOverlays);
@@ -1050,15 +1070,21 @@ function openMenu() {
 function closeMenu() {
 	frame.menu = null;
 	$('frame-menu').classList.remove('on');
+	$('frame-faces').classList.remove('on');
 	clearTimeout(frame.idle);
 	if (!frame.interactive) host('setInteractive', false);
 }
 
 function menuKey(name) {
 	nudgeIdle(exitOverlays);
+	// Picking a face is a second level, because a photograph usually has more than one person in it
+	// and "which of them" cannot be a list item.
+	if (frame.menu.faces) return faceKey(name);
+
+	const n = frame.menu.items.length;
 	switch (name) {
-		case 'up': frame.menu.at = (frame.menu.at + MENU.length - 1) % MENU.length; break;
-		case 'down': frame.menu.at = (frame.menu.at + 1) % MENU.length; break;
+		case 'up': frame.menu.at = (frame.menu.at + n - 1) % n; break;
+		case 'down': frame.menu.at = (frame.menu.at + 1) % n; break;
 		case 'back': closeMenu(); return true;
 		case 'ok': return chooseMenu();
 		default: return true;
@@ -1067,8 +1093,48 @@ function menuKey(name) {
 	return true;
 }
 
+// The face selector. Left and right walk the people in the photograph, each highlighted where they
+// actually are in it — a list of names would make somebody match names to faces themselves, which
+// is the work the picture is already doing.
+function faceKey(name) {
+	const faces = frame.menu.faces;
+	switch (name) {
+		case 'left': frame.menu.face = (frame.menu.face + faces.length - 1) % faces.length; break;
+		case 'right': frame.menu.face = (frame.menu.face + 1) % faces.length; break;
+		case 'up': case 'down': break;
+		case 'back':
+			frame.menu.faces = null;
+			renderMenu();
+			return true;
+		case 'ok': return chooseFace();
+	}
+	renderFaces();
+	return true;
+}
+
+function chooseFace() {
+	const who = frame.menu.faces[frame.menu.face];
+	api('/api/people/weight', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ person: who.person, weight: 0 }),
+	}).catch((err) => console.warn('face weight failed', err));
+
+	closeMenu();
+	// Everything with them in it is on its way out of the plan, including this. Do not stand there
+	// admiring it.
+	frameNext(1);
+	return true;
+}
+
 function chooseMenu() {
-	const item = MENU[frame.menu.at];
+	const item = frame.menu.items[frame.menu.at];
+	if (item.id === 'faces') {
+		frame.menu.faces = peopleOnScreen();
+		frame.menu.face = 0;
+		renderFaces();
+		return true;
+	}
 	if (item.id === 'pause') {
 		closeMenu();
 		framePause();
@@ -1097,14 +1163,36 @@ function chooseMenu() {
 
 function renderMenu() {
 	const el = $('frame-menu');
+	$('frame-faces').classList.remove('on');
 	const held = frame.verdicts[frame.current.asset_id];
-	el.innerHTML = MENU.map((item, i) => `
+	el.innerHTML = frame.menu.items.map((item, i) => `
 		<div class="item ${i === frame.menu.at ? 'on' : ''} ${held === item.id ? 'held' : ''}">
 			<span class="glyph">${item.glyph}</span>
 			<span class="what"><b>${escapeHTML(held === item.id ? 'Undo ' + item.label.toLowerCase()
 			                                                    : item.label)}</b>
 				<i>${escapeHTML(item.hint)}</i></span>
 		</div>`).join('');
+	el.classList.add('on');
+}
+
+// The selector draws each person where they are in the photograph rather than in a list, so
+// choosing is looking rather than matching names to faces.
+function renderFaces() {
+	const faces = frame.menu.faces;
+	$('frame-menu').classList.remove('on');
+
+	const el = $('frame-faces');
+	el.innerHTML = faces.map((f, i) => {
+		// The box is a fraction of its own photograph, which on a pair occupies half the screen.
+		const width = 100 / f.panes;
+		const left = f.pane * width + f.x * width;
+		return `<div class="ring ${i === frame.menu.face ? 'on' : ''}"
+			style="left:${left}%;top:${f.y * 100}%;width:${f.w * width}%;height:${f.h * 100}%">
+			<span class="who">${escapeHTML(f.name || 'unnamed')}</span>
+		</div>`;
+	}).join('') +
+		`<div class="face-hint"><b>←→</b> choose · <b>OK</b> never show
+			${escapeHTML(faces[frame.menu.face].name || 'this face')} · <b>Back</b> return</div>`;
 	el.classList.add('on');
 }
 
