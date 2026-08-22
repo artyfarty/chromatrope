@@ -24,8 +24,18 @@
 		font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 	}
 	header {
-		display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
-		padding: 18px 24px; border-bottom: 1px solid var(--line); background: var(--panel);
+		display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+		padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel);
+		position: sticky; top: 0; z-index: 50;
+	}
+	header .spacer { flex: 1; }
+	header .actions { flex-wrap: nowrap; }
+	#save { position: relative; }
+	#save.clean { background: transparent; color: var(--ink-dim); border: 1px solid var(--line);
+	              font-weight: 400; }
+	#save.dirty::after {
+		content: ''; position: absolute; top: -3px; right: -3px; width: 9px; height: 9px;
+		border-radius: 50%; background: var(--event); box-shadow: 0 0 0 2px var(--panel);
 	}
 	h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .02em; }
 	h1 span { color: var(--accent); }
@@ -143,16 +153,32 @@
 	.album .cover img { width: 100%; height: 100%; object-fit: cover; display: block;
 	                    transition: opacity .15s; }
 	.album:not(.on) .cover img { opacity: .42; }
-	.album input { position: absolute; top: 8px; left: 8px; z-index: 2; width: 17px; height: 17px;
-	               accent-color: var(--accent); }
+	/* The native control is kept for keyboard and screen readers but drawn by us: a system checkbox
+	   over a photograph is a small grey square nobody can see. */
+	.album input[type=checkbox] { position: absolute; opacity: 0; width: 0; height: 0; }
+	.album .tick {
+		position: absolute; top: 9px; left: 9px; z-index: 2; width: 22px; height: 22px;
+		border-radius: 50%; border: 2px solid rgba(255, 255, 255, .8);
+		background: rgba(16, 15, 20, .55); backdrop-filter: blur(2px);
+		display: grid; place-items: center; transition: background .12s, border-color .12s;
+	}
+	.album .tick::after {
+		content: '✓'; font-size: 13px; font-weight: 700; line-height: 1; color: transparent;
+	}
+	.album.on .tick { background: var(--accent); border-color: var(--accent); }
+	.album.on .tick::after { color: #221a0e; }
+	.album input:focus-visible + .tick { outline: 2px solid var(--accent-2); outline-offset: 2px; }
 	.album .who { padding: 8px 10px; font-size: 12px; }
 	.album .who .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.album .who .s { color: var(--ink-dim); display: flex; justify-content: space-between; gap: 6px; }
-	.album .boost { display: flex; align-items: center; gap: 6px; padding: 0 10px 9px; }
-	.album .boost input { flex: 1; accent-color: var(--accent); }
-	.album .boost .x { font-size: 11px; color: var(--ink-dim); min-width: 30px; text-align: right;
-	                   font-variant-numeric: tabular-nums; }
-	.album .boost .x.tuned { color: var(--accent); }
+	.album .boost { display: flex; align-items: center; gap: 6px; padding: 0 10px 9px;
+	                font-size: 12px; color: var(--ink-dim); }
+	.boost-input {
+		width: 62px; padding: 3px 6px; text-align: right; font: inherit;
+		background: var(--panel-2); color: var(--ink); border: 1px solid var(--line);
+		border-radius: 4px; font-variant-numeric: tabular-nums;
+	}
+	.boost-input.tuned { color: var(--accent); border-color: var(--accent); }
 
 	.notice { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent);
 	          border-radius: 4px; background: var(--panel); margin-bottom: 16px; font-size: 13px; }
@@ -163,6 +189,12 @@
 <header>
 	<h1>chroma<span>trope</span></h1>
 	<div class="status" id="status">connecting…</div>
+	<div class="spacer"></div>
+	<div class="actions">
+		<button id="frame-start">▶ Frame preview</button>
+		<button class="ghost" id="refresh">Reload library</button>
+		<button id="save" class="clean">Save</button>
+	</div>
 </header>
 
 <main>
@@ -298,11 +330,6 @@
 			</label>
 		</section>
 
-		<div class="actions">
-			<button id="frame-start">▶ Frame preview</button>
-			<button id="save">Save settings</button>
-			<button class="ghost" id="refresh">Reload library</button>
-		</div>
 	</aside>
 
 	<div class="content">
@@ -611,6 +638,7 @@ async function showAlbums() {
 			: '';
 		return `<label class="album ${on ? 'on' : ''}" data-album-card="${a.id}">
 			<input type="checkbox" data-album="${a.id}" ${on ? 'checked' : ''}>
+			<span class="tick"></span>
 			<div class="cover">${cover}</div>
 			<div class="who">
 				<div class="n" title="${escapeHTML(a.name)}">${escapeHTML(a.name)}</div>
@@ -620,8 +648,9 @@ async function showAlbums() {
 				</div>
 			</div>
 			<div class="boost" title="Airtime multiplier: 1 leaves the computed weight alone, 0 never shows it">
-				<input type="range" min="0" max="3" step="0.1" data-boost="${a.id}" value="${boost}">
-				<span class="x ${boost !== 1 ? 'tuned' : ''}" data-boost-label="${a.id}">×${boost.toFixed(1)}</span>
+				<span>airtime ×</span>
+				<input class="boost-input ${boost !== 1 ? 'tuned' : ''}" type="number"
+				       min="0" max="10" step="0.1" data-boost="${a.id}" value="${boost}">
 			</div>
 		</label>`;
 	}).join('');
@@ -654,18 +683,7 @@ async function showAlbums() {
 		e.target.closest('[data-album-card]').classList.toggle('on', e.target.checked);
 		refreshCount();
 	});
-	$('album-grid').addEventListener('input', (e) => {
-		const id = e.target.dataset.boost;
-		if (!id) return;
-		const v = parseFloat(e.target.value);
-		const label = document.querySelector(`[data-boost-label="${id}"]`);
-		label.textContent = '×' + v.toFixed(1);
-		label.classList.toggle('tuned', v !== 1);
-		// Only remember deviations, so the stored settings stay a list of decisions rather than a
-		// row per album.
-		if (v === 1) delete state.albumWeights[id]; else state.albumWeights[id] = v;
-	});
-	// A slider inside a <label> would otherwise toggle the checkbox on every drag.
+	// An input inside the card's <label> would otherwise toggle the album on every click.
 	$('album-grid').addEventListener('click', (e) => {
 		if (e.target.dataset.boost) e.preventDefault();
 	});
@@ -682,6 +700,7 @@ async function showAlbums() {
 
 async function showBuckets() {
 	const buckets = (await api('/api/buckets')).sort((a, b) => b.share - a.share);
+	if (!state.albumWeights) state.albumWeights = { ...(state.settings.album_weights || {}) };
 	const max = buckets.length ? buckets[0].share : 1;
 	const rows = buckets.slice(0, 60).map((b) => `
 		<tr>
@@ -690,13 +709,17 @@ async function showBuckets() {
 			<td>${b.assets.toLocaleString()}</td>
 			<td>${b.moments.toLocaleString()}</td>
 			<td>${b.spread_days.toLocaleString()} d</td>
-			<td>${b.manual && b.manual !== 1 ? `×${b.manual.toFixed(1)}` : ''}</td>
+			<td><input class="boost-input ${b.manual !== 1 ? 'tuned' : ''}" type="number"
+			           min="0" max="10" step="0.1" data-boost="${b.key}" value="${b.manual}"></td>
 			<td>${(b.share * 100).toFixed(2)}%</td>
 			<td style="width:120px"><div class="bar" style="width:${(b.share / max) * 100}%"></div></td>
 		</tr>`).join('');
 
 	$('panel').innerHTML = `
-		<div class="diag"><span><b>${buckets.length}</b> sources the sampler draws from</span></div>
+		<div class="diag">
+			<span><b>${buckets.length}</b> sources the sampler draws from</span>
+			<span>the multiplier is yours to overrule the arithmetic with · applies on Save</span>
+		</div>
 		<table>
 			<thead><tr>
 				<th>Source</th><th>Shape</th><th>Photos</th><th>Moments</th><th>Spread</th><th>Boost</th><th>Share</th><th></th>
@@ -733,6 +756,7 @@ async function save() {
 		}));
 		state.albumSelection = null; // re-derive from what the server actually stored
 		state.albumWeights = null;
+		markClean();
 		await loadStatus();
 		await render();
 	} catch (err) {
@@ -764,6 +788,48 @@ for (const tab of document.querySelectorAll('.tabs button')) {
 // enlargement of itself behind it, a slow drift, the caption and the widgets. Tuning the look in a
 // browser costs a reload; tuning it on a TV costs a build and a deploy, which is why this exists
 // before the TV client does.
+
+// The multiplier is editable in two places — on the album card and in the weights table — and both
+// write to the same pending map, so a number typed in one is the number saved from the other.
+document.addEventListener('input', (e) => {
+	const id = e.target.dataset && e.target.dataset.boost;
+	if (!id) return;
+	const v = Math.max(0, Math.min(10, parseFloat(e.target.value)));
+	if (!isFinite(v)) return;
+	e.target.classList.toggle('tuned', v !== 1);
+	// Only deviations are remembered, so the stored settings stay a list of decisions rather than a
+	// row per album.
+	if (v === 1) delete state.albumWeights[id]; else state.albumWeights[id] = v;
+});
+
+function markDirty() {
+	state.dirty = true;
+	$('save').classList.remove('clean');
+	$('save').classList.add('dirty');
+	$('save').textContent = 'Save changes';
+}
+
+function markClean() {
+	state.dirty = false;
+	$('save').classList.remove('dirty');
+	$('save').classList.add('clean');
+	$('save').textContent = 'Saved';
+	setTimeout(() => { if (!state.dirty) $('save').textContent = 'Save'; }, 1600);
+}
+
+// Anything the person can move counts, including the album grid, which lives in the panel and is
+// rebuilt on every tab switch.
+document.addEventListener('input', (e) => {
+	if (e.target.closest('aside') || e.target.closest('#album-grid')) markDirty();
+});
+document.addEventListener('change', (e) => {
+	if (e.target.closest('aside') || e.target.closest('#album-grid')) markDirty();
+});
+for (const id of ['album-all', 'album-none']) {
+	document.addEventListener('click', (e) => {
+		if (e.target.id === id) markDirty();
+	});
+}
 
 const frame = {
 	on: false, paused: false, slots: [], i: -1, timer: null, layer: 0, settings: null,
