@@ -159,6 +159,18 @@ The scene index is rebuilt every five minutes and immediately when a widget star
 for one. Scene membership changes when somebody edits a scene, which is not something a photo frame
 needs to notice within five seconds.
 
+The cursor is seeded by **nearest colour, then brightness**, among the scenes that agree with the
+light about being on at all. Not by exact colour: a scene's stored target and what a lamp reports
+almost never agree to the byte, because bulbs round, gamuts clip and a colour temperature converts
+twice on the way — an equality test finds the right scene approximately never, and the symptom is a
+lit lamp whose tile opens on "everything off". Brightness settles the common tie of a "normal" and a
+"dim" of the same warm white, weighted onto the same 0–255 scale as a colour channel so it can never
+outvote a genuinely different hue.
+
+Where two scenes set a light to the *same* colour at the *same* level, nothing can tell them apart
+and the first wins. That is a property of the scenes, not a bug to fix: from that lamp's point of
+view the two are the same scene.
+
 **A scene applies as you step onto it**, rather than waiting for a confirming press: somebody doing
 this is standing in the room looking at the lamp, and the lamp is the preview. Home Assistant does
 not record which scene is "active" — two scenes can leave a light looking identical — so the frame
