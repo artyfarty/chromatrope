@@ -45,6 +45,8 @@ const frame = {
 	// active, so this is the frame's own memory of where somebody has stepped to.
 	scenes: {},
 	interactive: false, focus: null, idle: null,
+	// Until when to ignore a re-plan announcement, because this screen caused it.
+	ignoreSelection: 0,
 	renderer: null,
 };
 
@@ -182,7 +184,9 @@ function listenForChanges() {
 	});
 
 	source.addEventListener('selection', () => {
-		// Which photographs are eligible has changed, so the batch in hand is stale.
+		// Which photographs are eligible has changed, so the batch in hand is stale — unless this
+		// screen is the one that changed it and has already dealt with the consequences.
+		if (Date.now() < (frame.ignoreSelection || 0)) return;
 		frameStart().catch(() => {});
 	});
 
@@ -1126,9 +1130,10 @@ function chooseFace() {
 	}).catch((err) => console.warn('face weight failed', err));
 
 	closeMenu();
-	// Everything with them in it is on its way out of the plan, including this. Do not stand there
-	// admiring it.
-	frameNext(1);
+	// Deliberately not advancing: everything with them in it is on its way out, which is most of
+	// the reason to have pressed this, so the batch in hand is stale rather than merely one short.
+	// The re-plan the brain is about to announce is the move — making one here as well would show a
+	// photograph from the old batch on the way past, and it might well be another of them.
 	return true;
 }
 
@@ -1162,7 +1167,15 @@ function chooseMenu() {
 	closeMenu();
 	// A photograph just thrown out should not still be on the wall while the frame congratulates
 	// itself. Move on; a like has no reason to disturb anything.
-	if (verdict === 'dislike') frameNext(1);
+	//
+	// The brain also tells every screen to re-plan, and this screen has to ignore its own echo:
+	// obeying it would move twice — once to the next photograph, and again to the first of the new
+	// batch a moment later, which is the flicker of a picture nobody chose. The rest of this batch
+	// is unaffected by one photograph leaving the pool, so there is nothing to re-plan for.
+	if (verdict === 'dislike') {
+		frame.ignoreSelection = Date.now() + 5000;
+		frameNext(1);
+	}
 	return true;
 }
 
