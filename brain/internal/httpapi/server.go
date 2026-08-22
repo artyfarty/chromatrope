@@ -392,7 +392,13 @@ func (s *Server) pruneHistory(w http.ResponseWriter, r *http.Request) {
 	ok(w, map[string]any{"forgotten": removed})
 }
 
-func (s *Server) plan(record bool) http.HandlerFunc {
+// plan serves both the console's preview and a screen's next batch. The two differ in what they
+// are for rather than in what they do: a batch a television is about to play must say which
+// television, so the plan can be made against the viewport that screen reports — and a console
+// re-planning on every settings change should not look like a room settling in for the evening.
+//
+// Neither writes history. Only the client saying what it actually put on the wall does; see shown.
+func (s *Server) plan(playing bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		n := intParam(r, "n", 12)
 		if n > 200 {
@@ -401,11 +407,11 @@ func (s *Server) plan(record bool) http.HandlerFunc {
 		seed, _ := strconv.ParseUint(r.URL.Query().Get("seed"), 10, 64)
 
 		device := r.URL.Query().Get("device")
-		if device == "" && record {
+		if device == "" && playing {
 			fail(w, http.StatusBadRequest, errors.New("device is required when requesting slots to play"))
 			return
 		}
-		if record {
+		if playing {
 			s.noteScreen(device, r)
 		}
 
@@ -419,7 +425,6 @@ func (s *Server) plan(record bool) http.HandlerFunc {
 			Device:  device,
 			Slots:   n,
 			Seed:    seed,
-			Record:  record,
 			ScreenW: int(float64(known.Width) * known.DPR),
 			ScreenH: int(float64(known.Height) * known.DPR),
 		})

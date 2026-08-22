@@ -1,0 +1,226 @@
+/* The console: the admin UI that tunes what the player shows.
+ *
+ * Split out of index.html, which had grown to 1,675 lines of markup, stylesheet and script in one
+ * file. That is how `.frame` and `.corner` leaked into the player twice — a selector written for a
+ * thumbnail grid silently restyling a television, with nothing in either file to suggest the other
+ * existed. Two stylesheets with two names make "who owns this class" a question somebody can answer
+ * by looking.
+ *
+ * Nothing here reaches /frame: the television loads player.css, and this file does not exist to it.
+ */
+
+/* The console's palette. --accent is not here: it is shared with the player and declared in
+   player.css, which both documents load. */
+:root {
+	--bg: #14131a;
+	--panel: #1c1b25;
+	--panel-2: #232231;
+	--line: #322f42;
+	--ink: #e9e6f2;
+	--ink-dim: #9d97b5;
+	--accent-2: #6fa8c7;
+	--event: #c77f6f;
+}
+* { box-sizing: border-box; }
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--ink);
+	font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header {
+	display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+	padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel);
+	position: sticky; top: 0; z-index: 50;
+}
+header .spacer { flex: 1; }
+header .actions { flex-wrap: nowrap; }
+#save { position: relative; }
+#save.clean { background: transparent; color: var(--ink-dim); border: 1px solid var(--line);
+              font-weight: 400; }
+#save.dirty::after {
+	content: ''; position: absolute; top: -3px; right: -3px; width: 9px; height: 9px;
+	border-radius: 50%; background: var(--event); box-shadow: 0 0 0 2px var(--panel);
+}
+h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .02em; }
+h1 span { color: var(--accent); }
+.status { color: var(--ink-dim); font-size: 13px; display: flex; gap: 18px; flex-wrap: wrap; }
+.status b { color: var(--ink); font-weight: 600; }
+
+main { display: block; }
+
+/* The settings were a sidebar, which meant a third of every other tab was given to controls
+   nobody was looking at. As a tab of their own they get the width to be several columns. */
+.settings { columns: 300px; column-gap: 32px; padding-bottom: 20px; }
+.settings section { break-inside: avoid; margin-bottom: 26px; }
+section { margin-bottom: 26px; }
+h2 {
+	font-size: 11px; text-transform: uppercase; letter-spacing: .12em;
+	color: var(--ink-dim); margin: 0 0 12px; font-weight: 600;
+}
+label { display: block; margin-bottom: 14px; }
+.label-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.label-row span:last-child { color: var(--accent); font-variant-numeric: tabular-nums; }
+.hint { color: var(--ink-dim); font-size: 12px; margin-top: 2px; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+select {
+	width: 100%; padding: 6px 8px; background: var(--panel-2); color: var(--ink);
+	border: 1px solid var(--line); border-radius: 5px; font: inherit;
+}
+input[type=text], input[type=number] {
+	width: 100%; padding: 6px 8px; background: var(--panel-2); color: var(--ink);
+	border: 1px solid var(--line); border-radius: 5px; font: inherit;
+}
+.check { display: flex; align-items: center; gap: 8px; }
+.check input { accent-color: var(--accent); }
+button {
+	font: inherit; padding: 8px 14px; border-radius: 6px; cursor: pointer;
+	background: var(--accent); color: #221a0e; border: 0; font-weight: 600;
+}
+button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); font-weight: 400; }
+button:disabled { opacity: .5; cursor: default; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.content { padding: 20px 24px; min-width: 0; overflow-x: hidden; }
+.tabs { display: flex; gap: 6px; margin-bottom: 16px; }
+.tabs button { background: transparent; border: 1px solid var(--line); color: var(--ink-dim); font-weight: 500; }
+.tabs button.on { background: var(--panel-2); color: var(--ink); border-color: var(--accent); }
+
+.diag { display: flex; gap: 20px; flex-wrap: wrap; color: var(--ink-dim); font-size: 13px; margin-bottom: 16px; }
+.diag b { color: var(--ink); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.card .frame { overflow: hidden; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+        overflow: hidden; cursor: pointer; }
+.card:hover { border-color: var(--accent); }
+.card .frame { position: relative; aspect-ratio: 4 / 3; background: var(--panel-2); }
+.card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card .missing {
+	width: 100%; height: 100%; display: grid; place-items: center;
+	color: var(--ink-dim); font-size: 12px; text-align: center; padding: 10px;
+}
+.badge {
+	position: absolute; top: 6px; left: 6px; padding: 2px 6px; border-radius: 4px;
+	background: rgba(20,19,26,.82); font-size: 11px; color: var(--ink);
+}
+.badge.right { left: auto; right: 6px; }
+/* What filling a screen would cost this photograph: shown only when it is being enlarged. */
+.badge.soft { top: auto; bottom: 6px; left: 6px; font-variant-numeric: tabular-nums; }
+.badge.soft.over { background: rgba(199, 127, 111, .92); color: #14131a; font-weight: 600; }
+.face { position: absolute; border: 1.5px solid var(--accent-2); border-radius: 3px; pointer-events: none; }
+.meta { padding: 8px 10px; font-size: 12px; }
+.meta .src { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta .sub { color: var(--ink-dim); display: flex; justify-content: space-between; gap: 8px;
+             white-space: nowrap; }
+.meta .sub span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 600; color: var(--ink-dim); font-size: 11px;
+     text-transform: uppercase; letter-spacing: .08em; padding: 6px 8px; }
+td { padding: 6px 8px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+td.name { font-variant-numeric: normal; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { height: 6px; background: var(--accent); border-radius: 3px; min-width: 2px; }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-dim); }
+.tag.event { color: var(--event); border-color: var(--event); }
+
+/* Overlay layout: the screen's four corners, laid out as the screen's four corners. Choosing
+   where a clock goes from a list of coordinates would be needlessly abstract.
+
+   Every rule here is scoped under .corners, because the player uses the same corner names for
+   the real overlay. An unscoped `.corner { background: … }` for the editor paints a grey panel
+   behind the clock on the television — which is exactly what `.frame` did to the thumbnail grid
+   once already. Console and player share one stylesheet; the console's half has to say so. */
+.corners { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 900px;
+           aspect-ratio: 16 / 9; }
+.corners .corner { border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+          padding: 14px; display: flex; flex-direction: column; gap: 9px; }
+.corners .corner h3 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .1em;
+             color: var(--ink-dim); font-weight: 600; }
+.corners .corner.bottom-left, .corners .corner.bottom-right { justify-content: flex-end; }
+.corners .corner.top-right, .corners .corner.bottom-right { text-align: right; }
+.corners .corner.top-right select, .corners .corner.top-right input,
+.corners .corner.bottom-right select, .corners .corner.bottom-right input { text-align: right; }
+.corners .corner .row { display: flex; align-items: center; gap: 8px; justify-content: inherit; }
+.corners .corner .row span { font-size: 12px; color: var(--ink-dim); white-space: nowrap; }
+.corners .corner .opts { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--ink-dim); }
+.corners .corner .opts label { display: flex; align-items: center; gap: 5px; margin: 0; }
+/* The stack, edited as a stack: a corner holds as many widgets as somebody wants, in the order
+   they will appear on the screen. */
+.corners .corner { overflow-y: auto; }
+.corners .corner .stack { display: flex; flex-direction: column; gap: 8px; }
+.corners .corner.bottom-left .stack, .corners .corner.bottom-right .stack { flex-direction: column-reverse; }
+.wrow { border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: var(--panel-2);
+        display: flex; flex-direction: column; gap: 7px; }
+.wrow.on { border-color: var(--accent); }
+.wtop { display: flex; gap: 6px; align-items: center; }
+.wtop select { flex: 1; min-width: 0; }
+button.mini { padding: 3px 7px; font-size: 12px; line-height: 1.2; }
+.corners .corner .empty { font-size: 12px; color: var(--ink-dim); font-style: italic; padding: 4px 0; }
+.corners .corner .add { margin-top: auto; }
+.corners .corner.bottom-left .add, .corners .corner.bottom-right .add { margin-top: 0; margin-bottom: auto; order: -1; }
+
+.hass-setup { border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+              padding: 14px 16px; margin-bottom: 16px; max-width: 900px; }
+.hass-setup .fields { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+@media (max-width: 720px) { .hass-setup .fields { grid-template-columns: 1fr; } }
+.hass-setup label { margin: 0; }
+.hass-setup .hint { margin-top: 6px; }
+.hass-setup .state { font-size: 12px; color: var(--ink-dim); margin-top: 8px; }
+.hass-setup .state.bad { color: var(--event); }
+.hass-setup .state.good { color: var(--accent-2); }
+
+/* Album picker: covers, because a person recognises an album by its picture long before its
+   name — and Immich shows them the same way. */
+.albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.album { display: block; position: relative; border: 1px solid var(--line); border-radius: 8px;
+         overflow: hidden; background: var(--panel); cursor: pointer; margin: 0; }
+.album.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.album .cover { aspect-ratio: 3 / 2; background: var(--panel-2); position: relative; }
+.album .cover img { width: 100%; height: 100%; object-fit: cover; display: block;
+                    transition: opacity .15s; }
+.album:not(.on) .cover img { opacity: .42; }
+/* The native control is kept for keyboard and screen readers but drawn by us: a system checkbox
+   over a photograph is a small grey square nobody can see. */
+.album input[type=checkbox] { position: absolute; opacity: 0; width: 0; height: 0; }
+.album .tick {
+	position: absolute; top: 9px; left: 9px; z-index: 2; width: 22px; height: 22px;
+	border-radius: 50%; border: 2px solid rgba(255, 255, 255, .8);
+	background: rgba(16, 15, 20, .55); backdrop-filter: blur(2px);
+	display: grid; place-items: center; transition: background .12s, border-color .12s;
+}
+.album .tick::after {
+	content: '✓'; font-size: 13px; font-weight: 700; line-height: 1; color: transparent;
+}
+.album.on .tick { background: var(--accent); border-color: var(--accent); }
+.album.on .tick::after { color: #221a0e; }
+.album input:focus-visible + .tick { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.album .who { padding: 8px 10px; font-size: 12px; }
+.album .who .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.album .who .s { color: var(--ink-dim); display: flex; justify-content: space-between; gap: 6px; }
+/* A face crop is square and is the whole point of the card, so it is not cropped again. */
+.album .cover.face-crop { aspect-ratio: 1 / 1; }
+.album .cover.face-crop img { object-fit: cover; }
+.album .no-one { width: 100%; height: 100%; display: grid; place-content: center;
+                 text-align: center; color: var(--ink-dim); font-size: 13px;
+                 background: var(--panel-2); }
+.album .no-one small { font-size: 11px; opacity: .7; }
+.album.banned { border-color: var(--event); box-shadow: 0 0 0 1px var(--event) inset; }
+.album.banned .cover img { opacity: .25; filter: grayscale(1); }
+/* Somebody the current album selection does not contain: still bannable, just not on the wall. */
+.album.absent { opacity: .6; }
+.tabs button.on, .diag button.on { background: var(--panel-2); color: var(--ink);
+                                   border-color: var(--accent); }
+.album .n.unnamed { color: var(--ink-dim); font-style: italic; font-weight: 400; }
+.album .boost { display: flex; align-items: center; gap: 6px; padding: 0 10px 9px;
+                font-size: 12px; color: var(--ink-dim); }
+.boost-input {
+	width: 62px; padding: 3px 6px; text-align: right; font: inherit;
+	background: var(--panel-2); color: var(--ink); border: 1px solid var(--line);
+	border-radius: 4px; font-variant-numeric: tabular-nums;
+}
+.boost-input.tuned { color: var(--accent); border-color: var(--accent); }
+
+.notice { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent);
+          border-radius: 4px; background: var(--panel); margin-bottom: 16px; font-size: 13px; }
+.err { border-left-color: #c66; }

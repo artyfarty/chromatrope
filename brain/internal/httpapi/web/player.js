@@ -4,33 +4,9 @@
 // The console adds nothing to it: everything below works with no settings UI present, which is what
 // makes /frame a document a television can load without also loading an admin interface.
 //
+// Needs common.js, loaded before it. Knows nothing about console.js, and must not.
+//
 // window.CHROMA_KIOSK is set by /frame before this runs, and decides which of those two it is.
-
-const $ = (id) => document.getElementById(id);
-
-async function api(path, opts) {
-	const res = await fetch(path, opts);
-	if (!res.ok) {
-		let detail = res.statusText;
-		try { detail = (await res.json()).error || detail; } catch {}
-		throw new Error(detail);
-	}
-	return res.status === 204 ? null : res.json();
-}
-
-function escapeHTML(s) {
-	return String(s).replace(/[&<>"']/g, (c) =>
-		({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-function parseDuration(s) {
-	let total = 0;
-	for (const [, n, unit] of String(s || '').matchAll(/([\d.]+)(ns|us|ms|s|m|h)/g)) {
-		const mult = { ns: 1e-9, us: 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 }[unit];
-		total += parseFloat(n) * mult;
-	}
-	return total;
-}
 
 const frame = {
 	on: false, paused: false, slots: [], i: -1, timer: null, layer: 0, settings: null,

@@ -4,6 +4,9 @@
  * implementation for both, which is the entire reason the look can be developed in a browser and
  * measured on the device without being written twice.
  */
+/* The two colours both surfaces share, declared here because this is the stylesheet both documents
+   load. The console's own palette is in console.css; the accent is not part of it, it is the one
+   colour that has to be the same on a television and in a browser. */
 :root {
 	--accent: #d7a25f;
 	--pending: #d7a25f;

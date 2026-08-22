@@ -126,13 +126,6 @@ type Album struct {
 	CoverAssetID string
 }
 
-// Face is one detected face.
-//
-// The bounding box is NOT in the asset's coordinate system: it is in the frame of whatever image
-// the detector ran on, which is usually a downscaled preview but sometimes the full-resolution
-// original. Always normalise against FrameW/FrameH. Roughly a third of a real library's faces
-// happen to share the asset's dimensions, which is precisely why a wrong implementation looks
-// correct in casual testing (see docs/portrait-rendering.md).
 // Person is somebody Immich's face clustering has grouped and, usually, somebody has named.
 //
 // The brain uses them for two things: weighting the draw so that one person does not end up owning
@@ -149,6 +142,13 @@ type Person struct {
 	Hidden    bool
 }
 
+// Face is one detected face.
+//
+// The bounding box is NOT in the asset's coordinate system: it is in the frame of whatever image
+// the detector ran on, which is usually a downscaled preview but sometimes the full-resolution
+// original. Always normalise against FrameW/FrameH. Roughly a third of a real library's faces
+// happen to share the asset's dimensions, which is precisely why a wrong implementation looks
+// correct in casual testing (see docs/portrait-rendering.md).
 type Face struct {
 	AssetID        string
 	X1, Y1, X2, Y2 int

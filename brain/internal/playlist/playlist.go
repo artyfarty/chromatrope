@@ -435,11 +435,10 @@ type Options struct {
 	Device string
 	Slots  int
 	Seed   uint64
-	// Record marks this as a batch somebody intends to play, rather than a preview. It no longer
-	// writes history — the client reports each photograph as it goes up, and recording forty at
-	// hand-over counted every one of them whether or not anybody saw it. A restart then burned forty
-	// assets of history in a second, and forty is a whole evening's worth.
-	Record bool
+
+	// Nothing here records history. A batch used to be written down as it was handed over, which
+	// counted forty photographs whether or not anybody saw them; the client now reports each one as
+	// it goes up. See store.Record and /api/shown.
 
 	// ScreenW and ScreenH are what the asking screen says it has, in device pixels. Whether one
 	// photograph can fill a screen is a question about a particular screen, and the screens tell us

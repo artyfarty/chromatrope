@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"sort"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -28,7 +27,6 @@ import (
 	"chromatrope/brain/internal/immich/pg"
 	"chromatrope/brain/internal/media"
 	"chromatrope/brain/internal/playlist"
-	"chromatrope/brain/internal/selection"
 	"chromatrope/brain/internal/store"
 )
 
@@ -43,8 +41,7 @@ func run() error {
 	cfgPath := flag.String("config", "config.local.yaml", "path to the configuration file")
 	slots := flag.Int("n", 20, "how many slots to draw (plan)")
 	seed := flag.Uint64("seed", 0, "random seed; 0 picks one, any other value makes the run reproducible")
-	device := flag.String("device", "cli", "device name recorded in playback history (plan)")
-	record := flag.Bool("record", false, "write the drawn slots into playback history (plan)")
+	device := flag.String("device", "cli", "device name the plan is drawn for (plan)")
 	addr := flag.String("addr", ":8477", "address the HTTP server listens on (serve)")
 	flag.Parse()
 
@@ -62,12 +59,12 @@ func run() error {
 	case "probe":
 		return probe(ctx, cfg)
 	case "plan":
-		return plan(ctx, cfg, *slots, *seed, *device, *record)
+		return plan(ctx, cfg, *slots, *seed, *device)
 	case "serve":
 		return serve(ctx, cfg, *addr)
 	default:
 		return fmt.Errorf("usage: brain [-config path] " +
-			"{serve [-addr :port] | users | probe | plan [-n slots] [-seed n] [-device name] [-record]}")
+			"{serve [-addr :port] | users | probe | plan [-n slots] [-seed n] [-device name]}")
 	}
 }
 
@@ -273,7 +270,7 @@ func serve(ctx context.Context, cfg *config.Config, addr string) error {
 }
 
 // plan draws slots the way the slideshow would, and shows why each one was chosen.
-func plan(ctx context.Context, cfg *config.Config, slots int, seed uint64, device string, record bool) error {
+func plan(ctx context.Context, cfg *config.Config, slots int, seed uint64, device string) error {
 	s, err := open(ctx, cfg)
 	if err != nil {
 		return err
@@ -296,7 +293,6 @@ func plan(ctx context.Context, cfg *config.Config, slots int, seed uint64, devic
 		Device: device,
 		Slots:  slots,
 		Seed:   seed,
-		Record: record,
 	})
 	if err != nil {
 		return err
@@ -334,46 +330,13 @@ func plan(ctx context.Context, cfg *config.Config, slots int, seed uint64, devic
 	}
 	w.Flush()
 
-	fmt.Printf("\n  %d distinct sources across %d slots", diag.DistinctSources, len(drawn))
-	if record {
-		fmt.Print(" (recorded in history)")
-	}
-	fmt.Println()
+	fmt.Printf("\n  %d distinct sources across %d slots\n", diag.DistinctSources, len(drawn))
 
 	if st, err := hist.Stats(ctx); err == nil && st.Records > 0 {
 		fmt.Printf("  history holds %d plays of %d assets across %d devices\n",
 			st.Records, st.Assets, st.Devices)
 	}
 	return nil
-}
-
-func reportBuckets(s *selection.Sampler) {
-	buckets := s.Buckets()
-	total := 0.0
-	assets, moments := 0, 0
-	for _, b := range buckets {
-		total += b.Weight
-		assets += b.Assets()
-		moments += len(b.Clusters)
-	}
-
-	fmt.Printf("  %d buckets, %d assets collapsed into %d distinct moments by burst clustering\n\n",
-		len(buckets), assets, moments)
-
-	sorted := append([]selection.Bucket(nil), buckets...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Weight > sorted[j].Weight })
-
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "  SOURCE\tASSETS\tMOMENTS\tSPREAD\tSHARE")
-	for i, b := range sorted {
-		if i >= 12 {
-			break
-		}
-		fmt.Fprintf(w, "  %s\t%d\t%d\t%d d\t%.1f%%\n",
-			truncate(b.Name, 32), b.Assets(), len(b.Clusters), b.SpreadDays, b.Weight/total*100)
-	}
-	w.Flush()
-	fmt.Println()
 }
 
 func timed[T any](label string, fn func() (T, error)) (T, error) {

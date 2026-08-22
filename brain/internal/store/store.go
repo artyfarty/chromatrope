@@ -192,7 +192,10 @@ func (s *Store) Verdicts(ctx context.Context, kind string) ([]Verdict, error) {
 		query += ` WHERE verdict = ?`
 		args = append(args, kind)
 	}
-	query += ` ORDER BY at DESC`
+	// rowid breaks the tie. Timestamps are whole seconds, and somebody clicking down a list bins
+	// three photographs inside one — at which point "most recent first" has no answer and the order
+	// is whatever the query planner felt like. rowid rises with insertion, so it is the answer.
+	query += ` ORDER BY at DESC, rowid DESC`
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -260,7 +263,7 @@ func (s *Store) LastShown(ctx context.Context, limit int) ([]string, error) {
 		return nil, nil
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT asset_id FROM shown ORDER BY shown_at DESC LIMIT ?`, limit)
+		`SELECT asset_id FROM shown ORDER BY shown_at DESC, rowid DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("query last shown: %w", err)
 	}

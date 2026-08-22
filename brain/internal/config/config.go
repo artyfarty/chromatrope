@@ -287,6 +287,21 @@ func (d DB) DSN() string {
 	return u.String()
 }
 
+// Defaults is the configuration a fresh install starts from: everything somebody should not have to
+// decide on day one, and nothing that describes one particular library. Load applies these under
+// whatever the file says, so this is also the answer to "what happens if I leave that out".
+//
+// It carries no credentials, so it will not pass validate — that is the point of the split. The
+// things a deployment must state are exactly the things with no sensible default.
+//
+// How a slot is *shown* is not here: that lives in the brain's own store, not the file, because it
+// is what somebody turns while watching a screen. See FrameDefaults.
+func Defaults() Config {
+	var c Config
+	c.applyDefaults()
+	return c
+}
+
 // Load reads and validates a configuration file.
 func Load(path string) (*Config, error) {
 	raw, err := os.ReadFile(path)
