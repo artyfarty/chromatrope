@@ -1083,6 +1083,7 @@ async function openStrip() {
 	clearTimeout(frame.timer);
 	frame.strip = { frames: data.frames, at: data.at, from: frame.i };
 	$('frame').classList.add('browsing');
+	buildStrip();
 	renderStrip();
 	host('setInteractive', true);
 	nudgeIdle(exitOverlays);
@@ -1117,6 +1118,21 @@ function stripKey(name) {
 	return true;
 }
 
+// Built once, when the strip opens.
+//
+// Rebuilding it on every press was the obvious thing and it was wrong twice over: replacing the
+// markup resets the rail's scroll position to zero, so each smooth scroll then animated all the way
+// back from the first thumbnail — one step of the pad looked like ten — and every thumbnail was
+// re-fetched on every keypress into the bargain.
+function buildStrip() {
+	const strip = frame.strip;
+	$('frame-strip').innerHTML =
+		`<div class="rail">${strip.frames.map((f) =>
+			`<img class="cell" src="${f.media.thumbnail}" alt="">`).join('')}</div>
+		 <div class="strip-meta"></div>`;
+	$('frame-strip').classList.add('on');
+}
+
 function renderStrip() {
 	const strip = frame.strip;
 	const el = $('frame-strip');
@@ -1132,17 +1148,23 @@ function renderStrip() {
 		country: frame.current.country,
 	}, { still: true });
 
-	el.innerHTML = `<div class="rail">${strip.frames.map((f, i) =>
-		`<img class="cell ${i === strip.at ? 'on' : ''}" src="${f.media.thumbnail}" alt="">`
-	).join('')}</div>
-		<div class="strip-meta">${escapeHTML(frame.current.source)} ·
-			${strip.at + 1} of ${strip.frames.length} ·
-			${escapeHTML(String(at.taken_at || '').slice(0, 10))}</div>`;
-	el.classList.add('on');
+	const cells = el.querySelectorAll('.cell');
+	cells.forEach((cell, i) => cell.classList.toggle('on', i === strip.at));
 
-	// Keep the selected cell in the middle rather than letting it walk off the end.
-	const cell = el.querySelector('.cell.on');
-	if (cell) cell.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+	el.querySelector('.strip-meta').textContent =
+		`${frame.current.source} · ${strip.at + 1} of ${strip.frames.length} · ` +
+		String(at.taken_at || '').slice(0, 10);
+
+	// Centre the selection by scrolling the rail itself. scrollIntoView would do it, but on a nested
+	// scroller it is also entitled to move the page, and a full-screen player has nowhere to go.
+	const rail = el.querySelector('.rail');
+	const cell = cells[strip.at];
+	if (rail && cell) {
+		rail.scrollTo({
+			left: cell.offsetLeft - rail.clientWidth / 2 + cell.clientWidth / 2,
+			behavior: 'smooth',
+		});
+	}
 }
 
 // Both overlays share one idle timer, and leaving means leaving whichever is open.
