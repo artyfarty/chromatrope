@@ -885,7 +885,10 @@ const frame = {
 };
 
 async function frameStart() {
-	const plan = await api('/api/plan?n=40');
+	// A real screen asks for slots to play and reports them; the console only previews, so its
+	// browsing never lands in playback history.
+	const path = kiosk ? `/api/next?n=40&device=${encodeURIComponent(deviceName())}` : '/api/plan?n=40';
+	const plan = await api(path);
 	frame.slots = plan.slots;
 	// Use the controls as they stand, so the preview reflects an unsaved experiment.
 	frame.settings = { ...plan.frame, ...(state.frame ? readFrame() : {}) };
@@ -900,7 +903,25 @@ async function frameStart() {
 	frameNext(1);
 }
 
+// A device needs a stable name so history can tell two screens apart. Ask the URL first, so one
+// television can be told what it is; fall back to something that at least survives a reload.
+function deviceName() {
+	const named = new URLSearchParams(location.search).get('device');
+	if (named) return named;
+	let id = localStorage.getItem('chromatrope-device');
+	if (!id) {
+		id = 'screen-' + Math.random().toString(36).slice(2, 8);
+		localStorage.setItem('chromatrope-device', id);
+	}
+	return id;
+}
+
 function frameStop() {
+	// On a television there is nothing to go back to, so leaving simply starts again.
+	if (kiosk) {
+		frameNext(1);
+		return;
+	}
 	frame.on = false;
 	clearTimeout(frame.timer);
 	$('frame').classList.remove('on');
@@ -910,6 +931,12 @@ function frameStop() {
 
 function frameNext(step) {
 	clearTimeout(frame.timer);
+	// Reaching the end of a batch on a screen that runs for hours means asking for more, not
+	// replaying the same forty photos.
+	if (kiosk && step > 0 && frame.i + step >= frame.slots.length) {
+		frameStart().catch(() => { frame.i = -1; });
+		return;
+	}
 	frame.i = (frame.i + step + frame.slots.length) % frame.slots.length;
 	frameRender(frame.slots[frame.i]);
 
@@ -1073,10 +1100,23 @@ document.addEventListener('keydown', (e) => {
 	}
 });
 
+// Kiosk: the same player, with the console taken away. A television has no use for sliders, and a
+// dedicated page means the client is a URL rather than a build.
+const kiosk = location.pathname === '/frame' || new URLSearchParams(location.search).has('kiosk');
+
 (async function start() {
+	if (kiosk) {
+		document.querySelector('header').style.display = 'none';
+		document.querySelector('main').style.display = 'none';
+		document.body.style.background = '#000';
+	}
 	try {
 		writeSettings(await api('/api/settings'));
 		writeFrame(await api('/api/frame'));
+		if (kiosk) {
+			await frameStart();
+			return;
+		}
 		await loadStatus();
 		await render();
 	} catch (err) {

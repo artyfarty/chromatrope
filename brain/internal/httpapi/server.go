@@ -53,6 +53,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/shown", s.shown)
 
 	mux.HandleFunc("GET /media/{id}", s.serveMedia)
+
+	// The player, standing alone: no console around it, straight into full screen. This is what a
+	// television loads, and it is also a display for any other screen in the house.
+	mux.HandleFunc("GET /frame", func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = "/"
+		assets().ServeHTTP(w, r)
+	})
 	mux.Handle("GET /", assets())
 
 	return logging(mux)
