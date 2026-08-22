@@ -130,6 +130,19 @@
 	                   filter: blur(48px) brightness(.45); transform: scale(1.15); }
 	#frame .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
 	                will-change: transform; }
+	/* Burn-in protection: the caption and the widgets wander a few pixels around a closed path, far
+	   too slowly to notice. It rides on #frame-chrome rather than on the elements themselves, which
+	   are rebuilt every slot — an animation restarted every forty-five seconds would never leave the
+	   start of its own path. */
+	#frame-chrome { position: absolute; inset: 0; pointer-events: none;
+	                animation: chroma-drift var(--drift-period, 240s) linear infinite; }
+	@keyframes chroma-drift {
+		0%   { transform: translate(var(--drift), 0); }
+		25%  { transform: translate(0, var(--drift)); }
+		50%  { transform: translate(calc(var(--drift) * -1), 0); }
+		75%  { transform: translate(0, calc(var(--drift) * -1)); }
+		100% { transform: translate(var(--drift), 0); }
+	}
 	#frame .caption { position: absolute; left: 3.5vw; bottom: 3.5vh; text-shadow: 0 2px 12px rgba(0,0,0,.9); }
 	#frame .caption .src { font-size: 2.1vh; font-weight: 600; letter-spacing: .01em; }
 	#frame .caption .sub { font-size: 1.6vh; opacity: .78; margin-top: .3vh; }
@@ -323,6 +336,14 @@
 					<option value="start">Open on the face, then drift</option>
 				</select>
 			</label>
+			<label class="check">
+				<input type="checkbox" id="overlay_drift">
+				<span>Drift overlays (burn-in)</span>
+			</label>
+			<label>
+				<div class="label-row"><span>Drift distance</span><span id="drift_amplitude-v"></span></div>
+				<input type="range" id="drift_amplitude" min="0" max="80" step="4">
+			</label>
 			<label>
 				<div class="label-row"><span>Bias window</span><span id="face_bias_window-v"></span></div>
 				<input type="range" id="face_bias_window" min="0" max="1" step="0.05">
@@ -497,6 +518,7 @@ const FRAME_KNOBS = [
 	{ id: 'dwell', kind: 'seconds' },
 	{ id: 'motion_amount', kind: 'float' },
 	{ id: 'face_bias_window', kind: 'float' },
+	{ id: 'drift_amplitude', kind: 'int', unit: ' px' },
 ];
 
 function writeFrame(f) {
@@ -506,6 +528,8 @@ function writeFrame(f) {
 	$('fit').value = f.fit || 'auto';
 	$('face_bias').value = typeof f.face_bias === 'string' ? f.face_bias : (f.face_bias ? 'end' : 'off');
 	$('face_bias_window').value = f.face_bias_window ?? 0.55;
+	$('overlay_drift').checked = f.overlay_drift !== false;
+	$('drift_amplitude').value = f.drift_amplitude ?? 24;
 	FRAME_KNOBS.forEach(syncLabel);
 }
 
@@ -516,6 +540,8 @@ function readFrame() {
 	f.fit = $('fit').value;
 	f.face_bias = $('face_bias').value;
 	f.face_bias_window = parseFloat($('face_bias_window').value);
+	f.overlay_drift = $('overlay_drift').checked;
+	f.drift_amplitude = parseFloat($('drift_amplitude').value);
 	return f;
 }
 
@@ -898,7 +924,8 @@ async function frameStart() {
 	frame.paused = false;
 
 	$('frame').classList.add('on');
-	$('frame').style.setProperty('--fade', parseDuration(plan.frame.transition_time) + 's');
+	$('frame').style.setProperty('--fade', parseDuration(frame.settings.transition_time) + 's');
+	applyDrift(frame.settings);
 	document.body.style.overflow = 'hidden';
 	if ($('frame').requestFullscreen) $('frame').requestFullscreen().catch(() => {});
 	frameNext(1);
@@ -923,6 +950,16 @@ function framePause() {
 	frame.paused = !frame.paused;
 	$('frame').classList.toggle('paused', frame.paused);
 	if (frame.paused) clearTimeout(frame.timer); else frameNext(1);
+}
+
+// Burn-in protection is a frame setting like any other, so the native client will read the same two
+// numbers and describe the same path.
+function applyDrift(f) {
+	const chrome = $('frame-chrome');
+	const on = f.overlay_drift !== false && (f.drift_amplitude || 0) > 0;
+	chrome.style.setProperty('--drift', (on ? f.drift_amplitude : 0) + 'px');
+	chrome.style.setProperty('--drift-period', (parseDuration(f.drift_period) || 240) + 's');
+	chrome.style.animationPlayState = on ? 'running' : 'paused';
 }
 
 function frameStop() {

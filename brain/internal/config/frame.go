@@ -85,6 +85,16 @@ type Frame struct {
 	ShowDate   bool `yaml:"show_date" json:"show_date"`
 	ShowPlace  bool `yaml:"show_place" json:"show_place"`
 
+	// OverlayDrift slowly moves the caption and the widgets around a small closed path, so a static
+	// element never spends hours on the same pixels. The photograph does not need this — it moves
+	// and it changes — but text in a corner is exactly what burns into a panel.
+	OverlayDrift bool `yaml:"overlay_drift" json:"overlay_drift"`
+	// DriftAmplitude is how far, in pixels, an overlay wanders from where it was placed.
+	DriftAmplitude float64 `yaml:"drift_amplitude" json:"drift_amplitude"`
+	// DriftPeriod is how long one circuit of that path takes. Minutes, not seconds: the motion has
+	// to be slow enough that nobody sees it happening.
+	DriftPeriod Duration `yaml:"drift_period" json:"drift_period"`
+
 	// Widgets are the panels drawn over the photo. Their values are aggregated by the brain, so no
 	// screen ever holds a Home Assistant token.
 	Widgets []Widget `yaml:"widgets" json:"widgets"`
@@ -119,6 +129,9 @@ func FrameDefaults() Frame {
 		FaceBias:       FaceBiasEnd,
 		FaceBiasWindow: 0.55,
 		Backdrop:       "blur",
+		OverlayDrift:   true,
+		DriftAmplitude: 24,
+		DriftPeriod:    Duration(4 * time.Minute),
 		ShowSource:     true,
 		ShowDate:       true,
 		ShowPlace:      true,
@@ -156,6 +169,12 @@ func (f *Frame) Normalise() {
 	}
 	if f.FillMaxScale < 1 {
 		f.FillMaxScale = 3
+	}
+	f.DriftAmplitude = clamp(f.DriftAmplitude, 0, 200)
+	if f.DriftPeriod < Duration(30*time.Second) {
+		// Faster than this and the drift stops being invisible, which defeats the point: it is
+		// protection, not an effect.
+		f.DriftPeriod = Duration(30 * time.Second)
 	}
 	switch f.FaceBias {
 	case FaceBiasOff, FaceBiasStart, FaceBiasEnd:
