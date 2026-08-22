@@ -1082,6 +1082,7 @@ async function openStrip() {
 	// change underneath would make the strip impossible to use.
 	clearTimeout(frame.timer);
 	frame.strip = { frames: data.frames, at: data.at, from: frame.i };
+	$('frame').classList.add('browsing');
 	renderStrip();
 	host('setInteractive', true);
 	nudgeIdle(exitOverlays);
@@ -1094,6 +1095,7 @@ function closeStrip() {
 	const returning = frame.strip.from;
 	frame.strip = null;
 	$('frame-strip').classList.remove('on');
+	$('frame').classList.remove('browsing');
 	clearTimeout(frame.idle);
 	if (!frame.interactive) host('setInteractive', false);
 

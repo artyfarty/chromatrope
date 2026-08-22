@@ -220,9 +220,15 @@
 	#frame .strip {
 		position: absolute; left: 0; right: 0; bottom: 0; display: none;
 		padding: 1.4vh 0 1.8vh;
-		background: linear-gradient(to top, rgba(0, 0, 0, .82), rgba(0, 0, 0, 0));
+		background: linear-gradient(to top, rgba(0, 0, 0, .92) 40%, rgba(0, 0, 0, 0));
 	}
 	#frame .strip.on { display: block; }
+	/* The bottom corners stand down while the strip is open: the caption is drawn where the rail is,
+	   and two layers of text over each other read as neither. The top corners stay — a clock and a
+	   thermostat are still worth glancing at, and they are nowhere near the strip. */
+	#frame.browsing .corner.bottom-left, #frame.browsing .corner.bottom-right {
+		opacity: 0; transition: opacity .2s;
+	}
 	#frame .strip .rail {
 		display: flex; gap: .8vw; overflow-x: auto; padding: .6vh 3vw;
 		scrollbar-width: none;
