@@ -135,6 +135,34 @@ is not a reason to refuse to write down its address.
 `GET /api/hass/entities[?domain=climate]` — the instance's entities, for the console's picker.
 Typing an entity id from memory is how a widget ends up quietly showing nothing.
 
+## Verdicts
+
+`POST /api/verdict` — `{"asset_id":"…","verdict":"like|dislike|none","device":"…"}`
+
+`none` clears rather than storing an opinion of nothing. A dislike publishes a `selection` event, so
+the batches every screen is holding are re-drawn rather than playing out a photograph somebody has
+just thrown away.
+
+`GET /api/verdicts[?verdict=like]` — what has been said, newest first, with enough of each
+photograph to recognise it and a link into Immich. Assets that have since left the pool are listed
+and marked `in_pool: false`: somebody wanting to find and clear one is exactly the person who cannot
+find it any other way.
+
+`GET /api/immich`, `PUT /api/immich` — where **a browser** reaches Immich, which is not necessarily
+where the brain does. A sidecar talks to the database and the disk and may never have been told a URL
+at all, so this is stored separately from `immich.api.base_url` and falls back to it.
+
+## The filmstrip
+
+`GET /api/strip?source=<key>&asset_id=<id>&n=40` — the photographs either side of one, within the
+source it came from, ordered by capture time. `source` is a slot's `source_key`: an album id, or a
+pool name.
+
+Deliberately not the plan. The plan is a curated sequence drawn from everywhere; this is the album,
+and it is the only place the burst frames that clustering collapsed into one slot can be seen. The
+window is centred on the asset and clamped at the ends rather than wrapped — an album has a first and
+a last picture.
+
 ## Tuning
 
 `GET /api/settings`, `PUT /api/settings` — the selection knobs, as documented in
