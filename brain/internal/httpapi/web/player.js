@@ -394,9 +394,11 @@ function frameChrome(slot) {
 		el.innerHTML = bySlot[c].map((w) => renderWidget(w, slot, f)).join('');
 	}
 
-	// The chrome is rebuilt whenever a value changes, so the focus ring has to be re-applied to the
-	// new elements rather than living in them.
+	// Both of these read from the elements that were just written, so they come after the write
+	// rather than being folded into it: the focus ring, because it lives on the frame rather than in
+	// the markup, and the label fitting, because it needs a laid-out width to measure against.
 	applyFocusRing();
+	fitLabels();
 }
 
 // Scale is a multiplier on the widget's own sizes rather than a transform, so a bigger tile stays
@@ -520,18 +522,18 @@ function renderTile(w, f) {
 	const mark = t.on && t.colour ? t.colour : (t.on ? STATUS_MARK.on : STATUS_MARK.off);
 	let value;
 	let word = STATUS_WORD[t.status] || t.status || '';
-	if (arrows === 'scene' && t.scenes && t.scenes.length) {
+	const sceneMode = arrows === 'scene' && !!(t.scenes && t.scenes.length);
+	if (sceneMode) {
 		const at = sceneCursor(t);
 		const scene = t.scenes[at];
-		// The colour is the label. A scene called "HueRed" tells nobody anything a red dot does not,
-		// and the ones whose names say nothing at all are exactly the ones a name cannot help with.
-		// A scene that turns the light off gets a hollow marker rather than a black one, which over
-		// a dark photograph would be no marker at all.
-		const swatch = scene.turns_on
-			? `<span class="swatch" style="--c:${scene.colour || mark}"></span>`
-			: '<span class="swatch off"></span>';
-		value = `<span class="now scene${pending ? ' pending' : ''}">${swatch}` +
-		        `${escapeHTML(scene.name)}</span>`;
+		// The colour is the label, and it gets the room: a lit bulb in the colour this scene makes
+		// this light, with the name underneath in whatever size it takes to fit. A scene called
+		// "HueRed" tells nobody anything the bulb does not, and the ones whose names describe
+		// nothing are exactly the ones a name cannot help with.
+		value = `<div class="scene-body${pending ? ' pending' : ''}">
+				${bulb(scene)}
+				<span class="scene-name" data-fit>${escapeHTML(scene.name)}</span>
+			</div>`;
 		word = `${at + 1}/${t.scenes.length}`;
 	} else if (t.brightness === undefined || t.brightness === null) {
 		value = `<span class="now">${t.on ? 'on' : 'off'}</span>`;
@@ -542,7 +544,36 @@ function renderTile(w, f) {
 	return shell(`
 		<div class="head"><span class="dot"></span><span class="name">${name}</span>
 			<span class="state">${escapeHTML(word)}</span></div>
-		<div class="nums">${value}</div>`, 'light' + active, mark, arrows !== 'none');
+		<div class="nums">${value}</div>`,
+		'light' + active + (sceneMode ? ' scenes' : ''), mark, arrows !== 'none');
+}
+
+// A bulb in the colour the scene gives this light. One that switches it off is drawn as an outline
+// rather than filled dark: a black shape over a dark photograph is no marker at all.
+function bulb(scene) {
+	const shape = '<path d="M9 22h6v-1.5H9V22zm3-20a7.5 7.5 0 0 0-4.2 13.7V18.5h8.4v-2.8A7.5 7.5 0 0 0 12 2z"/>';
+	return scene.turns_on
+		? `<svg class="bulb" viewBox="0 0 24 24" style="--c:${scene.colour || '#ffcf7a'}">${shape}</svg>`
+		: `<svg class="bulb off" viewBox="0 0 24 24">${shape}</svg>`;
+}
+
+// Make a label fit the width it has.
+//
+// There is no CSS for "as large as fits", and a scene name is somebody else's text: it can be two
+// characters or forty, and a fixed size that suits one makes the other unreadable or clipped. Text
+// width is very nearly linear in font size, so one measurement gives the ratio and there is no need
+// to search. Below a floor it stops shrinking and ellipsis takes over — past a point, smaller is not
+// more legible, it is just smaller.
+function fitLabels() {
+	for (const el of $('frame-chrome').querySelectorAll('[data-fit]')) {
+		el.style.fontSize = '';
+		const room = el.parentElement.clientWidth;
+		const wide = el.scrollWidth;
+		if (!room || !wide || wide <= room) continue;
+
+		const base = parseFloat(getComputedStyle(el).fontSize);
+		el.style.fontSize = Math.max(base * (room / wide), base * 0.5) + 'px';
+	}
 }
 
 function oneDecimal(v) {
