@@ -39,6 +39,11 @@ WSL_TMP = Path(os.environ.get(
 
 SIZE = (1920, 1080)
 
+# How long to let a run go before photographing it. The page has to have started — under a budget
+# below about two seconds it has not, and the picture is of a player that has not begun — and the
+# shim applies its seek at two, so this is that plus room to draw.
+SETTLE_MS = 3_000
+
 
 def shoot(url: str, at_ms: int, name: str) -> Image.Image:
     """One frame, `at_ms` virtual milliseconds after the page began.
@@ -106,19 +111,39 @@ def still(url: str, at_ms: int, out: str, width: int = 1280, keep_rows: int = 0)
     print(f"→ {out}  {image.width}×{image.height}  {(OUT / out).stat().st_size // 1024} kB")
 
 
-def animate(url: str, frames, out: str, width: int = 800, ms_per_frame: int = 90):
+def budget(moment: str) -> int:
+    """How long the run has to be for that moment to arrive at all.
+
+    A seek is applied as soon as the player has started, so those runs are all the same short
+    length. A settle happens after a sequence of key presses, so the clock has to reach it.
+    """
+    kind, _, value = moment.partition("=")
+    return SETTLE_MS if kind == "seek" else int(value) + 600
+
+
+def animate(url: str, moments, out: str, width: int = 800, ms_per_frame: int = 90):
     """An animated WebP.
 
-    WebP rather than GIF because these are photographs: a GIF would have to quantise a sunset to
-    256 colours and would still be several times the size. Every renderer that shows this README
-    decodes WebP.
+    `moments` are query fragments — `seek=12000`, `settle=4700` — each one a separate short browser
+    run. WebP rather than GIF because these are photographs: a GIF would have to quantise a sunset
+    to 256 colours and would still be several times the size, and every renderer that shows this
+    README decodes WebP.
     """
+    moments = list(moments)
     captured = []
-    for i, at in enumerate(frames):
-        image = shoot(url, at, f"frame-{i:03d}")
+    for i, moment in enumerate(moments):
+        joiner = "&" if "?" in url else "?"
+        image = shoot(f"{url}{joiner}{moment}", budget(moment), f"frame-{i:03d}")
         captured.append(image.resize((width, round(width * image.height / image.width)),
                                      Image.LANCZOS))
-        print(f"  {out}  {i + 1}/{len(frames)}  t={at / 1000:.1f}s", end="\r", flush=True)
+        print(f"  {out}  {i + 1}/{len(moments)}  {moment}", end="\r", flush=True)
+
+    # Frames the encoder cannot tell apart are dropped by the WebP muxer, silently and unevenly,
+    # which is its own kind of stutter. Better to know.
+    duplicates = sum(1 for a, b in zip(captured, captured[1:]) if a.tobytes() == b.tobytes())
+    if duplicates:
+        print(f"  {out}: {duplicates} identical consecutive frames", flush=True)
+
     OUT.mkdir(parents=True, exist_ok=True)
     captured[0].save(OUT / out, save_all=True, append_images=captured[1:],
                      duration=ms_per_frame, loop=0, quality=62, method=4)
@@ -147,21 +172,33 @@ def main():
 
     # Filling means panning. Sampled across a whole forty-five-second slot, so what plays back in
     # four seconds is the real travel rather than a sped-up version of a shorter one.
+    #
+    # Every frame is the same short browser run, seeked to a different point in the transition. The
+    # obvious way round — one long run per frame, letting virtual time carry the pan there — was
+    # what the first version did, and it stuttered: see the note beside `seek` in serve.py.
     if want("pan"):
-        animate(f"{base}/frame?scene=pan", range(2_000, 44_000, 1_400), "pan.webp")
+        animate(f"{base}/frame?scene=pan", [f"seek={t}" for t in range(0, 45_000, 1_500)],
+                "pan.webp")
 
     # Two portraits, side by side, travelling in opposite directions.
     if want("pair"):
-        animate(f"{base}/frame?scene=pair", range(2_000, 44_000, 1_400), "pair.webp")
+        animate(f"{base}/frame?scene=pair", [f"seek={t}" for t in range(0, 45_000, 1_500)],
+                "pair.webp")
 
     # Down opens the source the photograph came from, and the arrows walk along it.
     #
-    # Nothing is sampled before two seconds anywhere here. Under a virtual-time budget that small
-    # the page has not finished arriving, and the picture is of a player that has not started.
+    # One frame per state rather than a sampling of the motion between them: what the filmstrip is
+    # for is stepping, and a picture of a rail caught mid-scroll says less than the step it landed
+    # on. Each is settled, so nothing is half-way through anything.
     if want("strip"):
-        presses = "3000:down,5000:right,7000:right,9000:right,11000:left"
-        animate(f"{base}/frame?scene=strip&press={presses}",
-                range(2_200, 14_000, 320), "strip.webp", ms_per_frame=110)
+        # The first frame is of the plain slideshow, so nothing may have been pressed by the time
+        # its run ends — see budget().
+        presses = [3_600, 4_800, 6_000, 7_200, 8_400, 9_600, 10_800]
+        keys = "down,right,right,right,right,left,left"
+        script = ",".join(f"{at}:{k}" for at, k in zip(presses, keys.split(",")))
+        animate(f"{base}/frame?scene=strip&hold=30000&press={script}",
+                ["settle=2400"] + [f"settle={at + 500}" for at in presses],
+                "strip.webp", ms_per_frame=620)
 
     # The centre key, on a photograph somebody has an opinion about.
     if want("menu"):

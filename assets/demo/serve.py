@@ -32,22 +32,22 @@ UA = "chromatrope-docs/0.1 (local documentation build)"
 PHOTOS = {p["id"]: p for p in json.loads((HERE / "photos.json").read_text())}
 
 ALBUMS = {
-    "coast": "Aegean, in July",
-    "film":  "Portraits on film",
-    "night": "Cities after dark",
+    "coast":     "Aegean, in July",
+    "portraits": "Portraits",
+    "night":     "Cities after dark",
 }
 
 # The scenes the camera knows how to point at. Each names the photographs the plan opens with, so a
 # shot is reproducible rather than a matter of catching the slideshow at the right moment.
 SCENES = {
-    "hero":  ["demo-00", "demo-11", "demo-13", "demo-01"],
+    "hero":  ["coast-1", "night-1", "night-3", "coast-2"],
     # A portrait on a landscape screen: covered, and revealed top to bottom. A photograph whose top
     # and bottom are different places, or there is nothing to see happening.
-    "pan":   ["demo-08", "demo-00", "demo-13"],
-    "pair":  [("demo-06", "demo-07"), "demo-00", "demo-13"],
+    "pan":   ["portrait-6", "coast-1", "night-3"],
+    "pair":  [("portrait-1", "portrait-2"), "coast-1", "night-3"],
     # Opens on the earliest photograph in a source, so the arrows walk forward through it.
-    "strip": ["demo-06", "demo-00", "demo-13"],
-    "menu":  ["demo-00", "demo-13", "demo-11"],
+    "strip": ["portrait-5", "coast-1", "night-3"],
+    "menu":  ["coast-1", "night-3", "night-1"],
 }
 
 
@@ -177,6 +177,11 @@ def frame(scene: str = ""):
     # a setting somebody may well prefer anyway.
     if scene == "pan":
         settings["face_bias"] = "off"
+    # A pair still arrives on its faces, but over the whole travel rather than a window of it —
+    # otherwise the two barely move and the one thing the shot is of, which is that they move
+    # *apart*, cannot be seen.
+    if scene == "pair":
+        settings["face_bias_window"] = 1
     return settings
 
 
@@ -404,6 +409,51 @@ DEMO_JS = r"""
     for (const step of (args.get('press') || '').split(',').filter(Boolean)) {
         const [at, key] = step.split(':');
         setTimeout(() => window.frameKey && window.frameKey(key), Number(at));
+    }
+
+    // Where in the slot to photograph it.
+    //
+    // Not by letting the clock run there. A headless browser advancing virtual time renders the
+    // page at its own cadence, so a transition sampled every 1.4 seconds of virtual time lands on
+    // the same rendered position twice in every three tries — which in an animation reads as a
+    // stutter in the product rather than in the camera. Measured: steps of 9.8 grey levels and
+    // 0.0, alternating, never anything between.
+    //
+    // So the transition is seeked instead of waited for. It is the real one, still driven by the
+    // real stylesheet; it is simply asked what it looks like at a given moment, which is a thing
+    // the animation API exists to answer.
+    // seek=<ms>    where in the slot to hold the transitions, applied once the player has started
+    // settle=<ms>  at that moment instead, run every finite animation to its end — for shots of a
+    //              state somebody pressed their way into, where the interesting thing has already
+    //              happened and any motion left is the interface catching up
+    // hold=<ms>    where a settle leaves the long ones. The pan starts deliberately away from its
+    //              subject and arrives on it, so the start of the travel is the least flattering
+    //              instant of every photograph, and it is the one a naive settle would pick.
+    const seek = args.get('seek');
+    const settle = args.get('settle');
+    const hold = Number(args.get('hold') || 1500);
+    if (seek !== null || settle !== null) {
+        setTimeout(() => {
+            for (const animation of document.getAnimations()) {
+                animation.pause();
+                const timing = animation.effect ? animation.effect.getComputedTiming() : {};
+                const endless = timing.activeDuration === Infinity;
+                // Only the long ones are worth seeking: the pan, which lasts a whole slot, and the
+                // burn-in drift, which lasts minutes. The short ones are start-up business — a
+                // photograph fading in over .45s, a layer crossing over — and seeking those to the
+                // same instant means photographing a picture that has not appeared yet.
+                if (endless || (timing.duration || 0) > 5000) {
+                    // A settle is about the interface catching up, not about the photograph
+                    // finishing its journey: running a forty-six-second pan to its end would show
+                    // every frame at the far edge of its own travel, which is not what a slideshow
+                    // looks like at any moment anybody would see it.
+                    animation.currentTime = seek !== null ? Number(seek) : hold;
+                    continue;
+                }
+                // Asking an endless animation to finish is an error rather than a no-op.
+                try { animation.finish(); } catch (e) { /* leave it paused where it is */ }
+            }
+        }, seek !== null ? 2000 : Number(settle));
     }
 
     // The plan is asked for by path, so the scene has to travel with it.
