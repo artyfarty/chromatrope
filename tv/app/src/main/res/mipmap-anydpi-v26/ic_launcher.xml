@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+	The adaptive icon, for launchers that crop it to whatever shape they prefer. The mark is drawn
+	inside the 72dp safe area of its 108dp canvas (see assets/make-icons.py, bleed=0.66), so a
+	launcher that wants a circle, a squircle or a rounded square gets a whole chromatrope either way.
+
+	The background is the same near-black the frame itself uses: the slide is dark, the light comes
+	through it.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+	<background android:drawable="@color/ic_launcher_background" />
+	<foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

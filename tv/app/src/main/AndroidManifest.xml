@@ -8,11 +8,18 @@
 	<uses-feature android:name="android.software.leanback" android:required="false" />
 	<uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+	<!--
+		The banner is what a television's launcher shows in its row of apps: 320×180, read across a
+		room, so it carries the name as well as the mark. The icon is for everywhere else — settings
+		lists, the screensaver picker — and is adaptive, so a launcher may crop it to whatever shape
+		it likes and still get a whole chromatrope.
+	-->
 	<application
 		android:label="@string/app_name"
 		android:hardwareAccelerated="true"
-		android:banner="@android:drawable/ic_menu_gallery"
-		android:icon="@android:drawable/ic_menu_gallery"
+		android:banner="@drawable/banner"
+		android:icon="@mipmap/ic_launcher"
+		android:roundIcon="@mipmap/ic_launcher"
 		android:supportsRtl="true"
 		android:usesCleartextTraffic="true">
 

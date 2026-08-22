@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"
+     width="512" height="512" role="img" aria-label="chromatrope">
+  <title>chromatrope</title>
+  <defs>
+    <radialGradient id="field" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1a1725"/>
+      <stop offset="70%" stop-color="#0d0c12"/>
+      <stop offset="100%" stop-color="#050509"/>
+    </radialGradient>
+    <radialGradient id="core" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fff6e6"/>
+      <stop offset="45%" stop-color="#d7a25f" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#d7a25f" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <circle cx="256.00" cy="256.00" r="256.00" fill="url(#field)"/>
+
+  <!-- Two discs, half a step apart. Screen rather than normal: light through two painted glasses
+       adds, and the overlaps are the entire point of the thing. -->
+  <g style="mix-blend-mode: screen">
+    <ellipse cx="373.76" cy="256.00" rx="79.36" ry="27.65" fill="#ffb45a" opacity="1.00" transform="rotate(0.00 373.76 256.00)"/>
+    <ellipse cx="357.98" cy="314.88" rx="79.36" ry="27.65" fill="#f4713a" opacity="1.00" transform="rotate(30.00 357.98 314.88)"/>
+    <ellipse cx="314.88" cy="357.98" rx="79.36" ry="27.65" fill="#e8b366" opacity="1.00" transform="rotate(60.00 314.88 357.98)"/>
+    <ellipse cx="256.00" cy="373.76" rx="79.36" ry="27.65" fill="#e05a3a" opacity="1.00" transform="rotate(90.00 256.00 373.76)"/>
+    <ellipse cx="197.12" cy="357.98" rx="79.36" ry="27.65" fill="#ffb45a" opacity="1.00" transform="rotate(120.00 197.12 357.98)"/>
+    <ellipse cx="154.02" cy="314.88" rx="79.36" ry="27.65" fill="#f4713a" opacity="1.00" transform="rotate(150.00 154.02 314.88)"/>
+    <ellipse cx="138.24" cy="256.00" rx="79.36" ry="27.65" fill="#e8b366" opacity="1.00" transform="rotate(180.00 138.24 256.00)"/>
+    <ellipse cx="154.02" cy="197.12" rx="79.36" ry="27.65" fill="#e05a3a" opacity="1.00" transform="rotate(210.00 154.02 197.12)"/>
+    <ellipse cx="197.12" cy="154.02" rx="79.36" ry="27.65" fill="#ffb45a" opacity="1.00" transform="rotate(240.00 197.12 154.02)"/>
+    <ellipse cx="256.00" cy="138.24" rx="79.36" ry="27.65" fill="#f4713a" opacity="1.00" transform="rotate(270.00 256.00 138.24)"/>
+    <ellipse cx="314.88" cy="154.02" rx="79.36" ry="27.65" fill="#e8b366" opacity="1.00" transform="rotate(300.00 314.88 154.02)"/>
+    <ellipse cx="357.98" cy="197.12" rx="79.36" ry="27.65" fill="#e05a3a" opacity="1.00" transform="rotate(330.00 357.98 197.12)"/>
+  </g>
+  <g style="mix-blend-mode: screen">
+    <ellipse cx="404.37" cy="295.75" rx="64.00" ry="19.20" fill="#3fa3c9" opacity="0.95" transform="rotate(15.00 404.37 295.75)"/>
+    <ellipse cx="364.61" cy="364.61" rx="64.00" ry="19.20" fill="#6fc6e0" opacity="0.95" transform="rotate(45.00 364.61 364.61)"/>
+    <ellipse cx="295.75" cy="404.37" rx="64.00" ry="19.20" fill="#5f6ede" opacity="0.95" transform="rotate(75.00 295.75 404.37)"/>
+    <ellipse cx="216.25" cy="404.37" rx="64.00" ry="19.20" fill="#9a5cc4" opacity="0.95" transform="rotate(105.00 216.25 404.37)"/>
+    <ellipse cx="147.39" cy="364.61" rx="64.00" ry="19.20" fill="#3fa3c9" opacity="0.95" transform="rotate(135.00 147.39 364.61)"/>
+    <ellipse cx="107.63" cy="295.75" rx="64.00" ry="19.20" fill="#6fc6e0" opacity="0.95" transform="rotate(165.00 107.63 295.75)"/>
+    <ellipse cx="107.63" cy="216.25" rx="64.00" ry="19.20" fill="#5f6ede" opacity="0.95" transform="rotate(195.00 107.63 216.25)"/>
+    <ellipse cx="147.39" cy="147.39" rx="64.00" ry="19.20" fill="#9a5cc4" opacity="0.95" transform="rotate(225.00 147.39 147.39)"/>
+    <ellipse cx="216.25" cy="107.63" rx="64.00" ry="19.20" fill="#3fa3c9" opacity="0.95" transform="rotate(255.00 216.25 107.63)"/>
+    <ellipse cx="295.75" cy="107.63" rx="64.00" ry="19.20" fill="#6fc6e0" opacity="0.95" transform="rotate(285.00 295.75 107.63)"/>
+    <ellipse cx="364.61" cy="147.39" rx="64.00" ry="19.20" fill="#5f6ede" opacity="0.95" transform="rotate(315.00 364.61 147.39)"/>
+    <ellipse cx="404.37" cy="216.25" rx="64.00" ry="19.20" fill="#9a5cc4" opacity="0.95" transform="rotate(345.00 404.37 216.25)"/>
+  </g>
+  <g style="mix-blend-mode: screen">
+    <ellipse cx="332.14" cy="266.02" rx="53.76" ry="16.64" fill="#ffb45a" opacity="0.80" transform="rotate(7.50 332.14 266.02)"/>
+    <ellipse cx="316.93" cy="302.75" rx="53.76" ry="16.64" fill="#f4713a" opacity="0.80" transform="rotate(37.50 316.93 302.75)"/>
+    <ellipse cx="285.39" cy="326.95" rx="53.76" ry="16.64" fill="#e8b366" opacity="0.80" transform="rotate(67.50 285.39 326.95)"/>
+    <ellipse cx="245.98" cy="332.14" rx="53.76" ry="16.64" fill="#e05a3a" opacity="0.80" transform="rotate(97.50 245.98 332.14)"/>
+    <ellipse cx="209.25" cy="316.93" rx="53.76" ry="16.64" fill="#ffb45a" opacity="0.80" transform="rotate(127.50 209.25 316.93)"/>
+    <ellipse cx="185.05" cy="285.39" rx="53.76" ry="16.64" fill="#f4713a" opacity="0.80" transform="rotate(157.50 185.05 285.39)"/>
+    <ellipse cx="179.86" cy="245.98" rx="53.76" ry="16.64" fill="#e8b366" opacity="0.80" transform="rotate(187.50 179.86 245.98)"/>
+    <ellipse cx="195.07" cy="209.25" rx="53.76" ry="16.64" fill="#e05a3a" opacity="0.80" transform="rotate(217.50 195.07 209.25)"/>
+    <ellipse cx="226.61" cy="185.05" rx="53.76" ry="16.64" fill="#ffb45a" opacity="0.80" transform="rotate(247.50 226.61 185.05)"/>
+    <ellipse cx="266.02" cy="179.86" rx="53.76" ry="16.64" fill="#f4713a" opacity="0.80" transform="rotate(277.50 266.02 179.86)"/>
+    <ellipse cx="302.75" cy="195.07" rx="53.76" ry="16.64" fill="#e8b366" opacity="0.80" transform="rotate(307.50 302.75 195.07)"/>
+    <ellipse cx="326.95" cy="226.61" rx="53.76" ry="16.64" fill="#e05a3a" opacity="0.80" transform="rotate(337.50 326.95 226.61)"/>
+  </g>
+
+  <circle cx="256.00" cy="256.00" r="51.20" fill="url(#core)"/>
+  <circle cx="256.00" cy="256.00" r="244.48" fill="none" stroke="#d7a25f" stroke-opacity="0.8" stroke-width="11.52"/>
+</svg>

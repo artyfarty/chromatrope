@@ -2,6 +2,9 @@
 
 This is the index of project documentation. Read the relevant doc here **before** planning work, and keep this index in sync when you add, rename, or remove docs.
 
+The front door is the [README](../README.md): what the thing is and what it does. These are the
+working notes underneath it — the *why*, the quirks, and the measurements.
+
 | Document | What it covers |
 | --- | --- |
 | [architecture.md](architecture.md) | The brain/TV split, data flow, degraded mode, where each responsibility lives. |

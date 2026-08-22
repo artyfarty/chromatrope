@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<!-- The field a chromatrope's paint is lit against, and the colour the frame falls back to
+	     between photographs. Not pure black: a lantern slide is glass, not a hole. -->
+	<color name="ic_launcher_background">#0D0C12</color>
+</resources>
