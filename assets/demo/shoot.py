@@ -44,6 +44,12 @@ SIZE = (1920, 1080)
 # shim applies its seek at two, so this is that plus room to draw.
 SETTLE_MS = 3_000
 
+# Animations are shown small and smooth rather than large and steppy. What they are of is motion —
+# a pan, two portraits drifting apart — and at a given file size the eye takes twenty frames a
+# second over more pixels every time. The stills stay large, because a still is about detail.
+ANIM_WIDTH = 600
+ANIM_MS = 50
+
 
 def shoot(url: str, at_ms: int, name: str) -> Image.Image:
     """One frame, `at_ms` virtual milliseconds after the page began.
@@ -121,7 +127,7 @@ def budget(moment: str) -> int:
     return SETTLE_MS if kind == "seek" else int(value) + 600
 
 
-def animate(url: str, moments, out: str, width: int = 800, ms_per_frame: int = 90):
+def animate(url: str, moments, out: str, width: int = ANIM_WIDTH, ms_per_frame: int = ANIM_MS):
     """An animated WebP.
 
     `moments` are query fragments — `seek=12000`, `settle=4700` — each one a separate short browser
@@ -177,12 +183,12 @@ def main():
     # obvious way round — one long run per frame, letting virtual time carry the pan there — was
     # what the first version did, and it stuttered: see the note beside `seek` in serve.py.
     if want("pan"):
-        animate(f"{base}/frame?scene=pan", [f"seek={t}" for t in range(0, 45_000, 1_500)],
+        animate(f"{base}/frame?scene=pan", [f"seek={t}" for t in range(0, 45_000, 750)],
                 "pan.webp")
 
     # Two portraits, side by side, travelling in opposite directions.
     if want("pair"):
-        animate(f"{base}/frame?scene=pair", [f"seek={t}" for t in range(0, 45_000, 1_500)],
+        animate(f"{base}/frame?scene=pair", [f"seek={t}" for t in range(0, 45_000, 750)],
                 "pair.webp")
 
     # Down opens the source the photograph came from, and the arrows walk along it.
@@ -193,12 +199,12 @@ def main():
     if want("strip"):
         # The first frame is of the plain slideshow, so nothing may have been pressed by the time
         # its run ends — see budget().
-        presses = [3_600, 4_800, 6_000, 7_200, 8_400, 9_600, 10_800]
-        keys = "down,right,right,right,right,left,left"
+        keys = "down,right,right,right,right,right,left,left,left"
+        presses = [3_600 + 1_200 * i for i in range(len(keys.split(",")))]
         script = ",".join(f"{at}:{k}" for at, k in zip(presses, keys.split(",")))
         animate(f"{base}/frame?scene=strip&hold=30000&press={script}",
                 ["settle=2400"] + [f"settle={at + 500}" for at in presses],
-                "strip.webp", ms_per_frame=620)
+                "strip.webp", ms_per_frame=450)
 
     # The centre key, on a photograph somebody has an opinion about.
     if want("menu"):
