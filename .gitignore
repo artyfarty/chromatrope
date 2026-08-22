@@ -58,3 +58,7 @@ dist/
 /tv/app/build/
 /tv/.gradle/
 /tv/local.properties
+
+# Python (the demo harness in assets/demo/ is imported by its own tooling)
+__pycache__/
+*.pyc
