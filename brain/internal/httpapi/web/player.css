@@ -236,6 +236,7 @@
 	#frame .strip .rail::-webkit-scrollbar { display: none; }
 	#frame .strip .cell {
 		height: 12vh; width: auto; flex: none; border-radius: .5vw; object-fit: cover;
+		background: rgba(255, 255, 255, .06);
 		opacity: .5; border: .25vh solid transparent; transition: opacity .15s, transform .15s;
 	}
 	#frame .strip .cell.on {

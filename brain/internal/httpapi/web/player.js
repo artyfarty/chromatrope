@@ -1084,7 +1084,7 @@ async function openStrip() {
 	frame.strip = { frames: data.frames, at: data.at, from: frame.i };
 	$('frame').classList.add('browsing');
 	buildStrip();
-	renderStrip();
+	renderStrip(false);
 	host('setInteractive', true);
 	nudgeIdle(exitOverlays);
 	return true;
@@ -1126,14 +1126,19 @@ function stripKey(name) {
 // re-fetched on every keypress into the bargain.
 function buildStrip() {
 	const strip = frame.strip;
+	// Each cell is given its shape up front. Without it the width is `auto` and therefore zero until
+	// that thumbnail has loaded, so the first centring measures a rail that is still collapsing —
+	// aims short, and then jumps once the images arrive. The plan already knows every photograph's
+	// dimensions; there is no reason to wait for the bytes to find out.
 	$('frame-strip').innerHTML =
 		`<div class="rail">${strip.frames.map((f) =>
-			`<img class="cell" src="${f.media.thumbnail}" alt="">`).join('')}</div>
+			`<img class="cell" style="aspect-ratio:${f.width || 3}/${f.height || 2}"
+			      src="${f.media.thumbnail}" alt="">`).join('')}</div>
 		 <div class="strip-meta"></div>`;
 	$('frame-strip').classList.add('on');
 }
 
-function renderStrip() {
+function renderStrip(animate = true) {
 	const strip = frame.strip;
 	const el = $('frame-strip');
 
@@ -1162,7 +1167,9 @@ function renderStrip() {
 	if (rail && cell) {
 		rail.scrollTo({
 			left: cell.offsetLeft - rail.clientWidth / 2 + cell.clientWidth / 2,
-			behavior: 'smooth',
+			// Opening is not a movement anybody made, so it arrives already centred rather than
+			// sliding there from the start of the album.
+			behavior: animate ? 'smooth' : 'auto',
 		});
 	}
 }
