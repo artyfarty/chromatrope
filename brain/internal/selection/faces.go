@@ -27,6 +27,18 @@ type FaceBalance struct {
 	Weight map[string]float64
 	// Banned is who is never to be shown.
 	Banned map[string]bool
+	// Nobody is what a photograph with no recognised face is worth.
+	//
+	// It has to be the average of everybody else rather than 1, or balancing does something nobody
+	// asked for: rejection sampling can only ever *reduce* a candidate's chances, so damping the
+	// common faces while leaving landscapes untouched does not rebalance the people — it quietly
+	// empties the wall of people altogether. Measured on the reference library, turning balancing on
+	// took face appearances across three hundred slots from 85 to 31 while barely moving who was in
+	// them, which is the wrong result twice over.
+	//
+	// Damping the faceless photographs by the same average keeps the ratio of people to everything
+	// else exactly where it was, and leaves the setting doing only the thing it is named after.
+	Nobody float64
 	// Names is for explaining a rejection in words somebody can act on.
 	Names map[string]string
 }
@@ -91,13 +103,27 @@ func NewFaceBalance(people []immich.Person, inAsset map[string][]string,
 	for id, w := range raw {
 		b.Weight[id] = w / highest
 	}
+
+	// What a photograph of nobody is worth: whatever a photograph of somebody is worth on average,
+	// weighted by how often each person actually turns up. See the field's comment.
+	seen, total := 0, 0.0
+	for _, p := range people {
+		if w, known := b.Weight[p.ID]; known {
+			total += w * float64(p.Assets)
+			seen += p.Assets
+		}
+	}
+	b.Nobody = 1
+	if seen > 0 {
+		b.Nobody = total / float64(seen)
+	}
 	return b
 }
 
 // Of returns how likely this photograph is to be kept, and why if it is not certain.
 //
-// A photograph with nobody in it is unaffected: this is about balancing people, and a landscape is
-// not a person appearing too often.
+// A photograph with nobody in it is worth the average of the ones with somebody, so that balancing
+// changes the mix of people without changing how much of the wall is people at all.
 //
 // Where several people are in one photograph the *least* damped decides. The alternative — the most
 // damped, or the product — punishes a group photograph for containing somebody common, when a group
@@ -105,7 +131,7 @@ func NewFaceBalance(people []immich.Person, inAsset map[string][]string,
 func (b *FaceBalance) Of(a immich.Asset) (float64, string) {
 	who := b.People[a.ID]
 	if len(who) == 0 {
-		return 1, ""
+		return b.Nobody, "keeping the balance of people to everything else"
 	}
 
 	best := 0.0
@@ -124,8 +150,9 @@ func (b *FaceBalance) Of(a immich.Asset) (float64, string) {
 		}
 	}
 	if best == 0 {
-		// Faces Immich has not clustered to anybody: nothing is known, so nothing is decided.
-		return 1, ""
+		// Faces Immich has not clustered to anybody: nothing is known about who they are, so this
+		// photograph is treated like one with nobody in it.
+		return b.Nobody, "keeping the balance of people to everything else"
 	}
 	if bestName == "" {
 		bestName = "somebody"

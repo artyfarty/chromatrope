@@ -1,6 +1,8 @@
 package selection
 
 import (
+	"fmt"
+	"math"
 	"testing"
 
 	"chromatrope/brain/internal/immich"
@@ -36,9 +38,11 @@ func TestBalanceDampsTheCommon(t *testing.T) {
 	if got["c"] != 1 {
 		t.Errorf("the rarest person should be certain: %v", got["c"])
 	}
-	// A photograph with nobody in it is not a person appearing too often.
-	if got["d"] != 1 {
-		t.Errorf("a photograph with no faces should be untouched: %v", got["d"])
+	// A photograph of nobody sits at the average, so balancing changes the mix of people without
+	// changing how much of the wall is people at all. Anything else — 1 in particular — turns
+	// "even out the faces" into "show fewer faces", which is not what it says.
+	if got["d"] <= got["a"] || got["d"] >= got["c"] {
+		t.Errorf("a faceless photograph should sit between the common and the rare: %v", got)
 	}
 	// Fifty times as many photographs, but nothing like fifty times the damping in practice: the
 	// reference is the typical person, not the rarest.
@@ -48,9 +52,41 @@ func TestBalanceDampsTheCommon(t *testing.T) {
 }
 
 func TestExponentZeroLeavesTheDrawAlone(t *testing.T) {
-	b := NewFaceBalance(people(), map[string][]string{"a": {"often"}}, nil, 0)
-	if w, _ := b.Of(asset("a")); w != 1 {
-		t.Fatalf("exponent 0 should change nothing, got %v", w)
+	b := NewFaceBalance(people(), map[string][]string{"a": {"often"}, "b": nil}, nil, 0)
+	for _, id := range []string{"a", "b"} {
+		if w, _ := b.Of(asset(id)); w != 1 {
+			t.Fatalf("exponent 0 should change nothing, got %v for %s", w, id)
+		}
+	}
+}
+
+// The setting is named after evening out faces, and that is all it should do: the share of the wall
+// given to photographs of people must not move when it is turned up.
+func TestBalancingDoesNotEmptyTheWallOfPeople(t *testing.T) {
+	// A pool shaped like a real one: the common person is most of the photographs of people.
+	in := map[string][]string{}
+	for _, who := range people() {
+		for i := 0; i < who.Assets; i++ {
+			in[fmt.Sprintf("%s-%d", who.ID, i)] = []string{who.ID}
+		}
+	}
+
+	b := NewFaceBalance(people(), in, nil, 1)
+
+	// The average photograph of somebody, and the photograph of nobody, should be worth the same:
+	// that equality is what keeps the ratio between them where it was.
+	withPeople, n := 0.0, 0
+	for id := range in {
+		w, _ := b.Of(asset(id))
+		withPeople += w
+		n++
+	}
+	average := withPeople / float64(n)
+	nobody, _ := b.Of(asset("landscape"))
+
+	if math.Abs(average-nobody) > 0.02 {
+		t.Fatalf("a photograph of nobody (%v) should be worth the average of the rest (%v)",
+			nobody, average)
 	}
 }
 
