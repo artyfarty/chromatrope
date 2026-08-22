@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"chromatrope/brain/internal/config"
+	"chromatrope/brain/internal/hass"
 	"chromatrope/brain/internal/httpapi"
 	"chromatrope/brain/internal/immich"
 	"chromatrope/brain/internal/immich/pg"
@@ -209,9 +210,27 @@ func serve(ctx context.Context, cfg *config.Config, addr string) error {
 	}
 	mediaSrv := media.New(s.store, cfg.Immich)
 
+	api := httpapi.New(planner, s.store, hist, mediaSrv, cfg)
+
+	// Home Assistant is optional, and the watcher runs whether or not it is configured yet: the
+	// instance can be pointed at from the console at any time, and a connector that had to be
+	// restarted to notice would make that a two-step operation for no reason.
+	hassSet, err := httpapi.LoadHASSSettings(ctx, hist, cfg.HASS)
+	if err != nil {
+		return err
+	}
+	watcher := hass.NewWatcher(hass.New(hassSet.Client()),
+		time.Duration(cfg.HASS.PollInterval), api.PublishWidgets)
+	api.WithHomeAssistant(watcher, hassSet)
+	go watcher.Run(ctx)
+	if hassSet.Configured() {
+		slog.Info("home assistant configured", "url", hassSet.BaseURL,
+			"poll", time.Duration(cfg.HASS.PollInterval))
+	}
+
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           httpapi.New(planner, s.store, hist, mediaSrv, cfg).Handler(),
+		Handler:           api.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

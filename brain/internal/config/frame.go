@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -95,22 +96,44 @@ type Frame struct {
 	// to be slow enough that nobody sees it happening.
 	DriftPeriod Duration `yaml:"drift_period" json:"drift_period"`
 
-	// Widgets are the panels drawn over the photo. Their values are aggregated by the brain, so no
-	// screen ever holds a Home Assistant token.
+	// EdgeMargin is how far the overlays sit from the edge of the screen, as a percentage of its
+	// width — one number for all four sides, so the gap at the top matches the gap at the side.
+	//
+	// It is also the overscan allowance. A television crops two or three per cent off every edge
+	// unless it has been told not to, which a browser never does: the same page that looks right on
+	// a desktop has its top margin all but eaten on a Shield. Rather than guess at the crop, this is
+	// the number somebody turns until the clock sits where they want it.
+	EdgeMargin float64 `yaml:"edge_margin" json:"edge_margin"`
+
+	// TileBackground is how opaque the backdrop behind a tile-shaped widget is, from 0 (nothing but
+	// the text, floating on the photograph) to 1. Text alone reads beautifully over a dark sky and
+	// disappears over a bright one; a panel is legible everywhere and is one more thing between the
+	// viewer and the picture. There is no correct answer, so it is a number somebody can turn while
+	// watching the wall.
+	TileBackground float64 `yaml:"tile_background" json:"tile_background"`
+
+	// Widgets are the panels drawn over the photo, in the order they stack within their corner.
+	// Their values are aggregated by the brain, so no screen ever holds a Home Assistant token.
 	Widgets []Widget `yaml:"widgets" json:"widgets"`
 }
 
-// Widget is one panel in a corner of the frame. A corner holds at most one.
+// Widget is one panel in a corner of the frame.
+//
+// A corner holds a column of these rather than a single one: three radiators are three tiles, and
+// making somebody choose which one corner may show is not a layout decision, it is a shortage. They
+// stack away from their corner — downward from the top ones, upward from the bottom — so the corner
+// itself stays where it was put.
 type Widget struct {
+	// ID is stable across edits and is what a command names. Generated when absent.
 	ID string `yaml:"id" json:"id"`
-	// Type is caption | clock | date | entity | panel. The caption — where the photograph came
-	// from, when and where it was taken — is a widget like any other, so it can be moved to
-	// whichever corner suits the room rather than being nailed to one.
+	// Type is caption | clock | date | climate | light | entity | panel. The caption — where the
+	// photograph came from, when and where it was taken — is a widget like any other, so it can be
+	// moved to whichever corner suits the room rather than being nailed to one.
 	Type string `yaml:"type" json:"type"`
 	Slot string `yaml:"slot" json:"slot"` // top-left | top-right | bottom-left | bottom-right
 
 	Label string `yaml:"label" json:"label"`
-	// Entity names a Home Assistant entity for type=entity.
+	// Entity names a Home Assistant entity, for the climate, light and entity types.
 	Entity string `yaml:"entity" json:"entity"`
 	// Panel names a configured Grafana panel for type=panel.
 	Panel string `yaml:"panel" json:"panel"`
@@ -124,6 +147,34 @@ type Widget struct {
 
 // Slots are the four corners a widget can occupy.
 var Slots = []string{"top-left", "top-right", "bottom-left", "bottom-right"}
+
+// widgetTypes is every type a widget may be. Unknown types are dropped on save rather than passed
+// through to a renderer that would draw nothing and give no reason.
+var widgetTypes = map[string]bool{
+	"caption": true, "clock": true, "date": true,
+	"climate": true, "light": true, "entity": true, "panel": true,
+}
+
+// NeedsEntity reports whether this widget reads a Home Assistant entity.
+func (w Widget) NeedsEntity() bool {
+	switch w.Type {
+	case "climate", "light", "entity":
+		return true
+	}
+	return false
+}
+
+// Entities lists the Home Assistant entities the current overlay depends on. This is what the
+// brain polls, and it is also the allowlist for commands: nothing on a screen, nothing to act on.
+func (f Frame) Entities() []string {
+	out := make([]string, 0, len(f.Widgets))
+	for _, w := range f.Widgets {
+		if w.NeedsEntity() && w.Entity != "" {
+			out = append(out, w.Entity)
+		}
+	}
+	return out
+}
 
 // FrameDefaults returns a presentation that looks like a photo frame rather than a slideshow: a
 // long dwell, a slow cross-fade, gentle motion, and only the caption a person actually reads.
@@ -142,6 +193,8 @@ func FrameDefaults() Frame {
 		OverlayDrift:   true,
 		DriftAmplitude: 24,
 		DriftPeriod:    Duration(4 * time.Minute),
+		TileBackground: 0.32,
+		EdgeMargin:     2.5,
 		ShowSource:     true,
 		ShowDate:       true,
 		ShowPlace:      true,
@@ -181,7 +234,14 @@ func (f *Frame) Normalise() {
 	if f.FillMaxScale < 1 {
 		f.FillMaxScale = 3
 	}
-	seen := map[string]bool{}
+	f.TileBackground = clamp(f.TileBackground, 0, 1)
+	f.EdgeMargin = clamp(f.EdgeMargin, 0, 12)
+
+	slots := map[string]bool{}
+	for _, s := range Slots {
+		slots[s] = true
+	}
+	ids := map[string]bool{}
 	kept := f.Widgets[:0]
 	for i := range f.Widgets {
 		w := f.Widgets[i]
@@ -189,12 +249,18 @@ func (f *Frame) Normalise() {
 			w.Scale = 1
 		}
 		w.Scale = clamp(w.Scale, 0.4, 3)
-		// One widget per corner: two things in the same corner would simply overlap, and a layout
-		// nobody can see the result of is not a layout.
-		if w.Type == "" || w.Type == "none" || seen[w.Slot] {
+		if !widgetTypes[w.Type] {
 			continue
 		}
-		seen[w.Slot] = true
+		if !slots[w.Slot] {
+			w.Slot = Slots[0]
+		}
+		// Ids have to be unique because a command names one, and two widgets answering to the same
+		// name is how a remote ends up adjusting the wrong radiator.
+		if w.ID == "" || ids[w.ID] {
+			w.ID = fmt.Sprintf("%s-%d", w.Type, i+1)
+		}
+		ids[w.ID] = true
 		kept = append(kept, w)
 	}
 	f.Widgets = kept

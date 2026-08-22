@@ -74,8 +74,12 @@ The plan response carries this too, so a client learns both in one request.
 | `motion`, `motion_amount` | the drift; the extra zoom exists so photos already the shape of the screen still move |
 | `face_bias` (`off`/`start`/`end`), `face_bias_window` | where the pan aims, and how much of the photo a biased pan covers |
 | `overlay_drift`, `drift_amplitude`, `drift_period` | burn-in protection for the overlays |
-| `widgets` | one per corner: `caption`, `clock`, `date`, `entity`, `panel`, each with a `scale` |
+| `edge_margin`, `tile_background` | where the overlays sit and how solid the tiles are — see [widgets.md](widgets.md) |
+| `widgets` | a list, each naming a corner: `caption`, `clock`, `date`, `climate`, `light`, `entity`, `panel`, with a `scale` |
 | `show_source`, `show_date`, `show_place` | what the caption says |
+
+A corner holds as many widgets as the list puts there, stacked in list order. It held one until it
+was pointed out that three radiators are three tiles.
 
 **Filling means panning.** A portrait on a landscape screen is scaled until it covers and then
 revealed top to bottom over the slot — the only way a tall photograph can be seen large. The pan's
@@ -83,16 +87,46 @@ range is the overflow itself rather than a percentage, so the whole photo is see
 
 ## Live updates
 
-`GET /api/events` — a server-sent event stream. Two events, both with an empty payload:
+`GET /api/events` — a server-sent event stream. Three events:
 
-- **`frame`** — presentation changed. Apply it to the photograph already on screen.
+- **`frame`** — presentation changed. Apply it to the photograph already on screen. Empty payload.
 - **`selection`** — eligibility changed. The batch in hand was chosen under rules that no longer
-  apply, so ask for a new one.
+  apply, so ask for a new one. Empty payload.
+- **`widgets`** — entity values, carried **in the event**. They change every few seconds and amount
+  to a few hundred bytes; making every screen in the house fetch them separately on every change
+  would be a round trip per screen per five seconds to deliver what already fits in the notification.
+  The stream opens with one, so connecting and being up to date are the same act.
 
 Without this a screen learns of a change only when it asks for its next batch, which at a
 forty-five-second dwell is half an hour away — long enough that somebody adjusting a caption would
 reasonably conclude it was broken. Server-sent events rather than websockets: the traffic is one-way
 and a handful of bytes an hour, and both browsers and Android clients reconnect on their own.
+
+## Widgets and Home Assistant
+
+`GET /api/widgets` — every entity the overlay currently shows, reduced to what a tile draws: name,
+current and target temperature, what the unit is doing, brightness, colour, availability. Read once
+on startup; changes arrive on the event stream, so polling this defeats the point.
+
+`POST /api/widgets/command` — `{"entity":"…","action":"toggle|set_temperature|set_brightness","value":22.5}`
+
+The brain acts only on entities that some widget currently shows. That allowlist is the whole of the
+authorisation model: this surface is unauthenticated because it serves a television on a home
+network, so what it can be made to do has to be bounded by something a person can see. Adding a
+widget grants the permission; removing it takes it away.
+
+Temperatures are quantised to the entity's own `target_temp_step` before the service call, and a
+brightness of zero becomes `turn_off` rather than a request some integrations accept and then sit
+there, lit, at their minimum.
+
+`GET /api/hass`, `PUT /api/hass` — where Home Assistant is, and the token to reach it. `GET` never
+returns the token, only whether one is stored; `PUT` takes `token: null` to mean "leave it alone",
+which is the only way a console that never receives it can avoid clearing it. `PUT` reports whether
+the instance was actually reachable, but saves either way — an instance that happens to be rebooting
+is not a reason to refuse to write down its address.
+
+`GET /api/hass/entities[?domain=climate]` — the instance's entities, for the console's picker.
+Typing an entity id from memory is how a widget ends up quietly showing nothing.
 
 ## Tuning
 
@@ -107,7 +141,11 @@ a hand-maintained config file on every slider move is not a thing to do.
 `GET /api/buckets` — every source the sampler draws from, with its assets, moments, temporal spread
 and resulting share of the draw. This is what makes the weighting arguable instead of mysterious.
 
-`GET /api/status` — viewers, library size, history and media-cache stats.
+`GET /api/status` — viewers, library size, history and media-cache stats, plus **what each screen
+says its viewport is**. A player reports `vw`, `vh` and `dpr` with every batch it asks for, because
+"the margin looks wrong on the television" has several possible causes — the stylesheet, a panel
+cropping its own edges, a viewport that is not the size of the screen — and they have different
+fixes. Having the screen state its own size turns the question into arithmetic.
 `GET /api/users` — the accounts on the Immich server, for choosing viewers.
 `POST /api/refresh` — drop the library snapshot and re-read it now.
 

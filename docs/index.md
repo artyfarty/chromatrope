@@ -9,6 +9,7 @@ This is the index of project documentation. Read the relevant doc here **before*
 | [immich-integration.md](immich-integration.md) | Reading Immich: the DB-first path, the HTTP API fallback, Immich v3 API quirks, schema-guard requirements, least-privilege access. |
 | [portrait-rendering.md](portrait-rendering.md) | Portrait handling: Ken Burns pan, face bias, the face-bbox coordinate-frame gotcha, the EXIF-orientation defect and how the brain fixes it. |
 | [brain-api.md](brain-api.md) | The brain's HTTP surface: the render plan a frame consumes, playback feedback, media proxying, and the tuning endpoints behind the admin console. |
+| [widgets.md](widgets.md) | What appears over the photograph: corner stacks, the thermostat/light value system, how Home Assistant is read and acted on, and the remote's interactive mode. |
 | [tv-client.md](tv-client.md) | The Android shell: the dream and the activity, building and installing it, configuring a device, and how to measure it. |
 | [deployment.md](deployment.md) | Running the brain as a sidecar beside Immich: what it needs from the host, the two things that will bite, and measured numbers. |
 | [spike-protocol.md](spike-protocol.md) | The M0 de-risking spikes (device rendering + Immich DB) and their pass/fail criteria. |

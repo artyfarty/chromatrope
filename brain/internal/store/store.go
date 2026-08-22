@@ -55,6 +55,13 @@ CREATE TABLE IF NOT EXISTS setting (
 const (
 	KeySelection = "selection"
 	KeyFrame     = "frame"
+	// KeyHASS holds the Home Assistant instance the entity widgets read from. It is a credential and
+	// so belongs with the operator's config file by the usual rule — but the person choosing which
+	// thermostat appears in which corner is the same person who has to point the brain at Home
+	// Assistant, and sending them to a shell on the NAS to paste a token is a worse answer than
+	// keeping it beside the widgets it powers. The file still works, and still wins on a fresh
+	// install; this overrides it once somebody has typed one in.
+	KeyHASS = "hass"
 )
 
 // SaveSettings stores a settings blob as JSON.

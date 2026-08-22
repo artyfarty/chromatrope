@@ -139,7 +139,14 @@
 	   too slowly to notice. It rides on #frame-chrome rather than on the elements themselves, which
 	   are rebuilt every slot — an animation restarted every forty-five seconds would never leave the
 	   start of its own path. */
-	#frame-chrome { position: absolute; inset: 0; pointer-events: none;
+	/* The margin is one number in one unit, and that unit is horizontal for both axes.
+	   Corner offsets of 3.5vw and 3.5vh look like the same margin written twice and are not: on a
+	   16:9 screen that is 67 px at the sides against 38 px at the top and bottom. Nobody notices
+	   that in a browser window; across a room, on a television, the clock reads as jammed against
+	   the top edge while the caption sits comfortably in from the side. Insetting the chrome once,
+	   in a single unit, makes all four gaps the same distance — and makes the distance a knob, which
+	   is also the escape hatch if a particular screen turns out to be cropping its edges. */
+	#frame-chrome { position: absolute; inset: calc(var(--edge, 2) * 1vw); pointer-events: none;
 	                animation: chroma-drift var(--drift-period, 240s) linear infinite; }
 	@keyframes chroma-drift {
 		0%   { transform: translate(var(--drift), 0); }
@@ -148,23 +155,95 @@
 		75%  { transform: translate(0, calc(var(--drift) * -1)); }
 		100% { transform: translate(var(--drift), 0); }
 	}
-	#frame .widget { position: absolute; text-shadow: 0 2px 12px rgba(0,0,0,.9);
+	/* A corner is a column, not a slot. Three radiators are three tiles, and making somebody choose
+	   which one of them a corner may show is not a layout decision, it is a shortage. The bottom
+	   corners stack in reverse so that the first widget stays nearest its corner either way. */
+	/* A corner keeps to its own quarter of the screen. A stack tall enough to overflow wraps into a
+	   second column inside that quarter rather than walking off the top of the picture. */
+	#frame .corner { position: absolute; display: flex; flex-direction: column; gap: 1.4vh;
+	                 flex-wrap: wrap; max-height: 43vh; max-width: 44vw; }
+	/* Positioned against the chrome, which is what carries the margin — see #frame-chrome. */
+	#frame .corner.top-left { top: 0; left: 0; align-items: flex-start; }
+	#frame .corner.top-right { top: 0; right: 0; align-items: flex-end; text-align: right; }
+	#frame .corner.bottom-left { bottom: 0; left: 0; align-items: flex-start;
+	                             flex-direction: column-reverse; }
+	#frame .corner.bottom-right { bottom: 0; right: 0; align-items: flex-end;
+	                              text-align: right; flex-direction: column-reverse; }
+
+	#frame .widget { text-shadow: 0 2px 12px rgba(0,0,0,.9);
 	                 font-variant-numeric: tabular-nums; --w-scale: 1; }
 	#frame .widget .src { font-size: calc(2.1vh * var(--w-scale)); font-weight: 600; letter-spacing: .01em; }
 	#frame .widget .sub { font-size: calc(1.6vh * var(--w-scale)); opacity: .78; margin-top: .3vh; }
 	#frame .widget .panel { max-width: calc(22vw * var(--w-scale)); border-radius: 6px; opacity: .9; display: block; }
 	#frame .widget .value.pending { opacity: .35; }
-	#frame .widget.top-left { top: 3.5vh; left: 3.5vw; }
-	#frame .widget.top-right { top: 3.5vh; right: 3.5vw; text-align: right; }
-	#frame .widget.bottom-left { bottom: 3.5vh; left: 3.5vw; }
-	#frame .widget.bottom-right { bottom: 3.5vh; right: 3.5vw; text-align: right; }
 	#frame .widget .value { font-size: calc(4.2vh * var(--w-scale)); font-weight: 300; line-height: 1; }
 	#frame .widget .value.date { font-size: calc(2.4vh * var(--w-scale)); font-weight: 400; }
 	#frame .widget .label { font-size: calc(1.5vh * var(--w-scale)); opacity: .7; }
+
+	/* A tile is 2:1 and sized in one dimension: everything inside it is a fraction of its own width,
+	   so the scale multiplier moves the whole thing rather than magnifying a small one. */
+	#frame .tile {
+		--tile-w: calc(19vw * var(--w-scale));
+		width: var(--tile-w); aspect-ratio: 2 / 1; box-sizing: border-box;
+		padding: calc(var(--tile-w) * .06) calc(var(--tile-w) * .065);
+		border-radius: calc(var(--tile-w) * .05);
+		display: flex; flex-direction: column; justify-content: space-between;
+		text-align: left; position: relative; overflow: hidden;
+		background: rgba(9, 9, 13, var(--tile-bg, .32));
+		border: 1px solid rgba(255, 255, 255, .09);
+		backdrop-filter: blur(calc(var(--tile-w) * .015));
+		transition: box-shadow .18s ease-out, background .18s ease-out;
+	}
+	/* With no backdrop asked for, the panel and its blur go too: a border round nothing is still a
+	   rectangle drawn over the photograph. */
+	#frame .tile.plain { background: none; border-color: transparent; backdrop-filter: none; }
+	#frame .tile .head { display: flex; align-items: center; gap: calc(var(--tile-w) * .035);
+	                     font-size: calc(var(--tile-w) * .078); font-weight: 600;
+	                     line-height: 1.15; min-width: 0; }
+	#frame .tile .head .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	#frame .tile .dot { width: calc(var(--tile-w) * .05); height: calc(var(--tile-w) * .05);
+	                    border-radius: 50%; flex: none; background: var(--mark, #6b7280);
+	                    box-shadow: 0 0 calc(var(--tile-w) * .05) var(--mark, transparent); }
+	/* The marker for something actually working right now. A radiator that has reached its setpoint
+	   and a radiator that is switched off read identically on a wall; they must not here. */
+	#frame .tile.active .dot { animation: chroma-pulse 2.6s ease-in-out infinite; }
+	@keyframes chroma-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+	#frame .tile .nums { display: flex; align-items: baseline; gap: calc(var(--tile-w) * .05);
+	                     line-height: 1; }
+	#frame .tile .now { font-size: calc(var(--tile-w) * .19); font-weight: 300; }
+	#frame .tile .now .unit { font-size: .5em; opacity: .7; margin-left: .1em; }
+	#frame .tile .set { font-size: calc(var(--tile-w) * .095); opacity: .82; }
+	#frame .tile .set .arrow { opacity: .55; margin-right: .25em; }
+	#frame .tile .state { margin-left: auto; font-size: calc(var(--tile-w) * .06);
+	                      text-transform: lowercase; opacity: .72; letter-spacing: .02em;
+	                      white-space: nowrap; }
+	#frame .tile.stale { opacity: .55; }
+	#frame .tile .pending { color: var(--pending, #d7a25f); }
+	/* Which way the pad would move this value, shown only while it has the focus. */
+	#frame .tile .chev { position: absolute; top: 50%; transform: translateY(-50%);
+	                     font-size: calc(var(--tile-w) * .1); opacity: 0; transition: opacity .15s; }
+	#frame .tile .chev.l { left: calc(var(--tile-w) * .018); }
+	#frame .tile .chev.r { right: calc(var(--tile-w) * .018); }
+	#frame .tile.focused .chev { opacity: .5; }
+	#frame .tile.focused {
+		box-shadow: 0 0 0 calc(var(--tile-w) * .012) var(--accent, #d7a25f),
+		            0 1vh 4vh rgba(0, 0, 0, .55);
+		background: rgba(9, 9, 13, calc(var(--tile-bg, .32) + .3));
+		backdrop-filter: blur(calc(var(--tile-w) * .03));
+	}
+
 	#frame .hud { position: absolute; top: 3.5vh; left: 50%; transform: translateX(-50%);
 	              font-size: 1.5vh; opacity: 0; transition: opacity .3s; background: rgba(0,0,0,.6);
 	              padding: .6vh 1.4vw; border-radius: 999px; }
 	#frame:hover .hud, #frame.paused .hud { opacity: .85; }
+	/* The key map, shown only while the remote is driving the widgets. A mode nobody can see the
+	   rules of is a mode people press Back out of. */
+	#frame .keys { position: absolute; bottom: 2.6vh; left: 50%; transform: translateX(-50%);
+	               font-size: 1.5vh; background: rgba(0, 0, 0, .62); color: #fff;
+	               padding: .7vh 1.6vw; border-radius: 999px; opacity: 0; transition: opacity .25s;
+	               pointer-events: none; display: flex; gap: 1.6vw; letter-spacing: .01em; }
+	#frame.interactive .keys { opacity: .88; }
+	#frame .keys b { font-weight: 600; opacity: .65; }
 
 	/* Overlay layout: the screen's four corners, laid out as the screen's four corners. Choosing
 	   where a clock goes from a list of coordinates would be needlessly abstract. */
@@ -182,6 +261,30 @@
 	.corner .row span { font-size: 12px; color: var(--ink-dim); white-space: nowrap; }
 	.corner .opts { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--ink-dim); }
 	.corner .opts label { display: flex; align-items: center; gap: 5px; margin: 0; }
+	/* The stack, edited as a stack: a corner holds as many widgets as somebody wants, in the order
+	   they will appear on the screen. */
+	.corner { overflow-y: auto; }
+	.corner .stack { display: flex; flex-direction: column; gap: 8px; }
+	.corner.bottom-left .stack, .corner.bottom-right .stack { flex-direction: column-reverse; }
+	.wrow { border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: var(--panel-2);
+	        display: flex; flex-direction: column; gap: 7px; }
+	.wrow.on { border-color: var(--accent); }
+	.wtop { display: flex; gap: 6px; align-items: center; }
+	.wtop select { flex: 1; min-width: 0; }
+	button.mini { padding: 3px 7px; font-size: 12px; line-height: 1.2; }
+	.corner .empty { font-size: 12px; color: var(--ink-dim); font-style: italic; padding: 4px 0; }
+	.corner .add { margin-top: auto; }
+	.corner.bottom-left .add, .corner.bottom-right .add { margin-top: 0; margin-bottom: auto; order: -1; }
+
+	.hass-setup { border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+	              padding: 14px 16px; margin-bottom: 16px; max-width: 900px; }
+	.hass-setup .fields { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+	@media (max-width: 720px) { .hass-setup .fields { grid-template-columns: 1fr; } }
+	.hass-setup label { margin: 0; }
+	.hass-setup .hint { margin-top: 6px; }
+	.hass-setup .state { font-size: 12px; color: var(--ink-dim); margin-top: 8px; }
+	.hass-setup .state.bad { color: var(--event); }
+	.hass-setup .state.good { color: var(--accent-2); }
 
 	/* Album picker: covers, because a person recognises an album by its picture long before its
 	   name — and Immich shows them the same way. */
@@ -368,6 +471,18 @@
 					<option value="start">Open on the face, then drift</option>
 				</select>
 			</label>
+			<label>
+				<div class="label-row"><span>Edge margin</span><span id="edge_margin-v"></span></div>
+				<input type="range" id="edge_margin" min="0" max="8" step="0.25">
+				<div class="hint">How far the overlays sit from every edge, as a percentage of the
+				screen's width — one distance for all four sides.</div>
+			</label>
+			<label>
+				<div class="label-row"><span>Tile backdrop</span><span id="tile_background-v"></span></div>
+				<input type="range" id="tile_background" min="0" max="1" step="0.04">
+				<div class="hint">How opaque the panel behind a thermostat or a light is. Nothing at
+				all reads beautifully over a dark sky and vanishes over a bright one.</div>
+			</label>
 			<label class="check">
 				<input type="checkbox" id="overlay_drift">
 				<span>Drift overlays (burn-in)</span>
@@ -403,6 +518,12 @@
 	<div class="layer" id="layer-b"></div>
 	<div id="frame-chrome"></div>
 	<div class="hud" id="frame-hud"></div>
+	<div class="keys" id="frame-keys">
+		<span><b>↑↓</b> widget</span>
+		<span><b>←→</b> adjust</span>
+		<span><b>OK</b> on / off</span>
+		<span><b>Back</b> done</span>
+	</div>
 </div>
 
 <script>
@@ -495,7 +616,7 @@ function knobValue(k) {
 		const n = Math.round(raw);
 		return { store: n, label: k.label ? k.label(n) : n + (k.unit || '') };
 	}
-	return { store: raw, label: raw.toFixed(2) };
+	return { store: raw, label: k.label ? k.label(raw) : raw.toFixed(2) };
 }
 
 function readSettings() {
@@ -554,6 +675,8 @@ const FRAME_KNOBS = [
 	{ id: 'motion_amount', kind: 'float' },
 	{ id: 'face_bias_window', kind: 'float' },
 	{ id: 'drift_amplitude', kind: 'int', unit: ' px' },
+	{ id: 'tile_background', kind: 'float', label: (v) => (v === 0 ? 'none' : v.toFixed(2)) },
+	{ id: 'edge_margin', kind: 'float', label: (v) => v.toFixed(2) + '%' },
 ];
 
 function writeFrame(f) {
@@ -565,6 +688,8 @@ function writeFrame(f) {
 	$('face_bias_window').value = f.face_bias_window ?? 0.55;
 	$('overlay_drift').checked = f.overlay_drift !== false;
 	$('drift_amplitude').value = f.drift_amplitude ?? 24;
+	$('tile_background').value = f.tile_background ?? 0.32;
+	$('edge_margin').value = f.edge_margin ?? 2.5;
 	FRAME_KNOBS.forEach(syncLabel);
 }
 
@@ -583,6 +708,8 @@ function readFrame() {
 	f.show_date = state.frame.show_date;
 	f.show_place = state.frame.show_place;
 	f.drift_amplitude = parseFloat($('drift_amplitude').value);
+	f.tile_background = parseFloat($('tile_background').value);
+	f.edge_margin = parseFloat($('edge_margin').value);
 	return f;
 }
 
@@ -594,7 +721,11 @@ async function loadStatus() {
 		<span>showing <b>${escapeHTML(who)}</b></span>
 		<span><b>${s.pool_assets.toLocaleString()}</b> photos in <b>${s.albums}</b> albums</span>
 		<span><b>${s.portraits.toLocaleString()}</b> portraits</span>
-		<span>history: <b>${s.history.plays.toLocaleString()}</b> plays on <b>${s.history.devices}</b> devices</span>`;
+		<span>history: <b>${s.history.plays.toLocaleString()}</b> plays on <b>${s.history.devices}</b> devices</span>
+		${(s.screens || []).map((sc) =>
+			`<span title="what the page believes it has to draw on">${escapeHTML(sc.device)}:
+			<b>${sc.width}×${sc.height}</b> css ·
+			<b>${sc.physical_width}×${sc.physical_height}</b> px</span>`).join('')}`;
 	if (!state.mediaOK) {
 		notice('No media transport: previews fall back to placeholders. Mount Immich\'s volume ' +
 		       'and set immich.media_root (sidecar), or configure immich.api.* to fetch over HTTP.');
@@ -627,7 +758,7 @@ async function showPlan() {
 			return `<div class="face" style="left:${r.x * 100}%;top:${r.y * 100}%;` +
 			       `width:${r.w * 100}%;height:${r.h * 100}%"></div>`;
 		}).join('');
-		return `<div class="card" data-slot="${i}">
+		return `<div class="card" data-plan-slot="${i}">
 			<div class="frame">${img}${faces}
 				${slot.burst > 1 ? `<div class="badge">1 of ${slot.burst}</div>` : ''}
 				${slot.pool !== 'album' ? `<div class="badge right">${escapeHTML(slot.pool)}</div>` : ''}
@@ -652,11 +783,6 @@ async function showPlan() {
 		</div>
 		<div class="grid">${cards}</div>
 		<div id="why"></div>`;
-
-	$('panel').addEventListener('click', (e) => {
-		const card = e.target.closest('[data-slot]');
-		if (card) explain(Number(card.dataset.slot));
-	});
 }
 
 // Why a slot happened. The share says how often that source comes up at all; the passed list is
@@ -766,42 +892,51 @@ async function showAlbums() {
 	});
 }
 
-// The overlay layout, arranged as the screen is: four corners, each holding at most one widget.
-// Two things in one corner would simply overlap, and a layout whose result nobody can see is not a
-// layout.
+// The overlay layout, arranged as the screen is: four corners, each holding a column of widgets in
+// the order they will stack. A corner is not a slot — three radiators are three tiles, and making
+// somebody choose which one a corner may show is a shortage rather than a layout.
 const WIDGET_TYPES = [
-	['', 'Empty'],
 	['caption', 'Photo caption'],
 	['clock', 'Clock'],
 	['date', 'Date'],
-	['entity', 'Home Assistant entity'],
+	['climate', 'Thermostat'],
+	['light', 'Light'],
+	['entity', 'Home Assistant value'],
 	['panel', 'Grafana panel'],
 ];
 
+// Which entity domains each widget type can show. A thermostat tile pointed at a light draws
+// nothing and says nothing about why, so the picker never offers the combination.
+const WIDGET_DOMAINS = {
+	climate: ['climate'],
+	light: ['light', 'switch'],
+	entity: null, // anything at all: a sensor is a number to look at
+};
+
 async function showOverlay() {
 	const f = state.frame;
-	const bySlot = {};
-	for (const w of f.widgets || []) bySlot[w.slot] = w;
+	f.widgets = f.widgets || [];
+	await loadEntities();
+
+	const addOptions = WIDGET_TYPES.map(([v, label]) =>
+		`<option value="${v}">${label}</option>`).join('');
 
 	const corner = (slot, title) => {
-		const w = bySlot[slot] || { type: '', scale: 1 };
-		const opts = WIDGET_TYPES.map(([v, label]) =>
-			`<option value="${v}" ${w.type === v ? 'selected' : ''}>${label}</option>`).join('');
-
+		const here = f.widgets.map((w, i) => [w, i]).filter(([w]) => w.slot === slot);
+		const rows = here.map(([w, i], n) => widgetRow(w, i, n, here.length)).join('');
 		return `<div class="corner ${slot}" data-slot="${slot}">
 			<h3>${title}</h3>
-			<select data-widget-type>${opts}</select>
-			${w.type ? `
-				<div class="row"><span>size ×</span>
-					<input class="boost-input" type="number" min="0.4" max="3" step="0.1"
-					       data-widget-scale value="${w.scale || 1}"></div>` : ''}
-			${widgetOptions(w, f)}
+			<div class="stack">${rows || '<div class="empty">nothing here</div>'}</div>
+			<select class="add" data-add-widget>
+				<option value="">+ add a widget…</option>${addOptions}
+			</select>
 		</div>`;
 	};
 
 	$('panel').innerHTML = `
+		${hassPanel()}
 		<div class="diag">
-			<span>one widget per corner · applies on Save</span>
+			<span>a corner holds as many widgets as you like, stacked in this order · applies on Save</span>
 			<span>widget values come from the brain, so no screen holds a token</span>
 		</div>
 		<div class="corners">
@@ -810,12 +945,28 @@ async function showOverlay() {
 			${corner('bottom-left', 'Bottom left')}
 			${corner('bottom-right', 'Bottom right')}
 		</div>`;
-
-	$('panel').addEventListener('change', onOverlayEdit);
-	$('panel').addEventListener('input', onOverlayEdit);
 }
 
-// Fields that only some widgets have: a clock has a format, an entity has an entity.
+function widgetRow(w, index, position, count) {
+	const opts = WIDGET_TYPES.map(([v, label]) =>
+		`<option value="${v}" ${w.type === v ? 'selected' : ''}>${label}</option>`).join('');
+	return `<div class="wrow" data-widget-index="${index}">
+		<div class="wtop">
+			<select data-widget-type>${opts}</select>
+			<button class="ghost mini" data-move="-1" ${position === 0 ? 'disabled' : ''}
+			        title="move towards the corner">↑</button>
+			<button class="ghost mini" data-move="1" ${position === count - 1 ? 'disabled' : ''}
+			        title="move away from the corner">↓</button>
+			<button class="ghost mini" data-remove title="remove">✕</button>
+		</div>
+		<div class="row"><span>size ×</span>
+			<input class="boost-input" type="number" min="0.4" max="3" step="0.1"
+			       data-widget-scale value="${w.scale || 1}"></div>
+		${widgetOptions(w, state.frame)}
+	</div>`;
+}
+
+// Fields that only some widgets have: a clock has a format, a thermostat has an entity.
 function widgetOptions(w, f) {
 	switch (w.type) {
 		case 'caption':
@@ -834,12 +985,12 @@ function widgetOptions(w, f) {
 				<option value="short" ${w.format !== 'long' ? 'selected' : ''}>Mon 3 Jun</option>
 				<option value="long" ${w.format === 'long' ? 'selected' : ''}>Monday 3 June</option>
 			</select></div>`;
+		case 'climate':
+		case 'light':
 		case 'entity':
-			return `<div class="row"><span>entity</span>
-					<input type="text" data-widget-entity placeholder="sensor.outside_temperature"
-					       value="${escapeHTML(w.entity || '')}"></div>
+			return entityField(w) + `
 				<div class="row"><span>label</span>
-					<input type="text" data-widget-label placeholder="Outside"
+					<input type="text" data-widget-label placeholder="leave blank for its own name"
 					       value="${escapeHTML(w.label || '')}"></div>`;
 		case 'panel':
 			return `<div class="row"><span>panel</span>
@@ -850,10 +1001,109 @@ function widgetOptions(w, f) {
 	}
 }
 
+// A dropdown of what Home Assistant actually has, falling back to a text field when the brain has
+// no instance to ask. Typing an entity id from memory is how a widget ends up showing nothing.
+function entityField(w) {
+	const domains = WIDGET_DOMAINS[w.type];
+	const list = (state.entities || []).filter((e) => !domains || domains.includes(e.domain));
+
+	if (!list.length) {
+		return `<div class="row"><span>entity</span>
+			<input type="text" data-widget-entity placeholder="climate.living_room"
+			       value="${escapeHTML(w.entity || '')}"></div>`;
+	}
+	// Keep whatever is configured even when the instance no longer reports it, so opening the
+	// console while Home Assistant is down does not silently erase a widget's entity on Save.
+	const known = list.some((e) => e.entity === w.entity);
+	const extra = w.entity && !known
+		? `<option value="${escapeHTML(w.entity)}" selected>${escapeHTML(w.entity)} — not found</option>` : '';
+	const options = list.map((e) =>
+		`<option value="${escapeHTML(e.entity)}" ${e.entity === w.entity ? 'selected' : ''}>` +
+		`${escapeHTML(e.name)}</option>`).join('');
+
+	return `<div class="row"><span>entity</span><select data-widget-entity>
+		<option value="">— choose —</option>${extra}${options}
+	</select></div>`;
+}
+
+// The instance the entity widgets read from, configured where the widgets are configured. The token
+// is write-only: the brain never sends it back, so the console cannot leak what it does not have.
+function hassPanel() {
+	const h = state.hass || {};
+	const stateLine = !h.configured
+		? '<span class="state">not connected — entity widgets will show nothing</span>'
+		: h.error
+			? `<span class="state bad">${escapeHTML(h.error)}</span>`
+			: `<span class="state good">connected · watching ${h.watching || 0} entities</span>`;
+
+	return `<div class="hass-setup">
+		<h2 style="margin-bottom:10px">Home Assistant</h2>
+		<div class="fields">
+			<label>
+				<div class="label-row"><span>address</span></div>
+				<input type="text" id="hass-url" placeholder="http://homeassistant.local:8123"
+				       value="${escapeHTML(h.base_url || '')}">
+			</label>
+			<label>
+				<div class="label-row"><span>long-lived access token</span></div>
+				<input type="password" id="hass-token" autocomplete="off"
+				       placeholder="${h.token_set ? 'stored — leave blank to keep it' : 'paste it here'}">
+			</label>
+			<button id="hass-save">Connect</button>
+		</div>
+		<label class="check" style="margin:10px 0 0">
+			<input type="checkbox" id="hass-insecure" ${h.insecure_tls ? 'checked' : ''}>
+			<span>accept a self-signed certificate</span>
+		</label>
+		<div style="margin-top:8px">${stateLine}</div>
+		<div class="hint">Profile → Security → Long-lived access tokens, in Home Assistant. The token
+		lives on the brain only; no screen ever receives it.</div>
+	</div>`;
+}
+
+async function loadEntities(force) {
+	if (state.entities && !force) return;
+	try {
+		state.hass = await api('/api/hass');
+		state.entities = state.hass.configured ? await api('/api/hass/entities') : [];
+	} catch {
+		// A console that refuses to draw the overlay tab because a thermostat is unreachable would
+		// be a poor trade: the rest of the layout is still editable.
+		state.entities = state.entities || [];
+	}
+}
+
+async function saveHass() {
+	const btn = $('hass-save');
+	btn.disabled = true;
+	try {
+		const token = $('hass-token').value;
+		const body = {
+			base_url: $('hass-url').value,
+			insecure_tls: $('hass-insecure').checked,
+		};
+		// Blank means "keep what is stored", which is the only way a console that never receives the
+		// token can leave it alone.
+		if (token) body.token = token;
+
+		const result = await api('/api/hass', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+		});
+		notice(`Home Assistant: ${result.check}`, !/^reached/.test(result.check));
+		await loadEntities(true);
+		await showOverlay();
+	} catch (err) {
+		notice(err.message, true);
+	} finally {
+		const again = $('hass-save');
+		if (again) again.disabled = false;
+	}
+}
+
 function onOverlayEdit(e) {
-	const cornerEl = e.target.closest('[data-slot]');
-	if (!cornerEl || state.tab !== 'overlay') return;
-	const slot = cornerEl.dataset.slot;
+	if (state.tab !== 'overlay') return;
 	const f = state.frame;
 	f.widgets = f.widgets || [];
 
@@ -862,22 +1112,81 @@ function onOverlayEdit(e) {
 		return;
 	}
 
-	let w = f.widgets.find((x) => x.slot === slot);
-	if (e.target.hasAttribute('data-widget-type')) {
+	// Adding: the corner is what was clicked, the type is what was chosen.
+	if (e.target.hasAttribute('data-add-widget')) {
 		const type = e.target.value;
-		f.widgets = f.widgets.filter((x) => x.slot !== slot);
-		if (type) f.widgets.push({ id: slot, type, slot, scale: w ? w.scale || 1 : 1 });
-		// The available fields change with the type, so this corner has to be redrawn.
+		if (!type) return;
+		const slot = e.target.closest('[data-slot]').dataset.slot;
+		f.widgets.push({ id: newWidgetId(type), type, slot, scale: 1 });
+		markDirty();
 		showOverlay();
 		return;
 	}
+
+	const row = e.target.closest('[data-widget-index]');
+	if (!row) return;
+	const w = f.widgets[Number(row.dataset.widgetIndex)];
 	if (!w) return;
 
+	if (e.target.hasAttribute('data-widget-type')) {
+		w.type = e.target.value;
+		// The fields depend on the type, and an entity chosen for a thermostat is meaningless on a
+		// clock — drop it rather than carry it invisibly.
+		w.entity = '';
+		w.format = '';
+		showOverlay();
+		return;
+	}
 	if (e.target.hasAttribute('data-widget-scale')) w.scale = parseFloat(e.target.value) || 1;
 	else if (e.target.hasAttribute('data-widget-format')) w.format = e.target.value;
 	else if (e.target.hasAttribute('data-widget-entity')) w.entity = e.target.value.trim();
 	else if (e.target.hasAttribute('data-widget-panel')) w.panel = e.target.value.trim();
 	else if (e.target.hasAttribute('data-widget-label')) w.label = e.target.value;
+}
+
+// Removing and reordering are clicks rather than edits, so they arrive separately.
+function onOverlayClick(e) {
+	if (state.tab !== 'overlay') return;
+
+	if (e.target.id === 'hass-save') {
+		saveHass();
+		return;
+	}
+
+	const row = e.target.closest('[data-widget-index]');
+	if (!row) return;
+	const f = state.frame;
+	const index = Number(row.dataset.widgetIndex);
+
+	if (e.target.hasAttribute('data-remove')) {
+		f.widgets.splice(index, 1);
+		markDirty();
+		showOverlay();
+		return;
+	}
+	const move = e.target.getAttribute('data-move');
+	if (move === null) return;
+
+	// Order is the array's order, but only among the widgets sharing this corner: swapping with the
+	// literal neighbour would move a widget into a different corner without anyone asking.
+	const slot = f.widgets[index].slot;
+	const siblings = f.widgets.map((w, i) => i).filter((i) => f.widgets[i].slot === slot);
+	const at = siblings.indexOf(index);
+	const other = siblings[at + Number(move)];
+	if (other === undefined) return;
+	[f.widgets[index], f.widgets[other]] = [f.widgets[other], f.widgets[index]];
+	markDirty();
+	showOverlay();
+}
+
+// Ids have to be unique because a command names one, and two widgets answering to the same name is
+// how a remote ends up adjusting the wrong radiator.
+function newWidgetId(type) {
+	const taken = new Set((state.frame.widgets || []).map((w) => w.id));
+	for (let n = 1; ; n++) {
+		const id = `${type}-${n}`;
+		if (!taken.has(id)) return id;
+	}
 }
 
 async function showBuckets() {
@@ -950,6 +1259,20 @@ async function save() {
 
 for (const k of KNOBS.concat(FRAME_KNOBS)) $(k.id).addEventListener('input', () => syncLabel(k));
 $('save').addEventListener('click', save);
+
+// The panel is rebuilt on every render, so its listeners are delegated and installed once. Binding
+// them inside the render functions instead is how a tab ends up with six identical handlers and a
+// click that removes six widgets.
+$('panel').addEventListener('click', (e) => {
+	if (state.tab === 'plan') {
+		const card = e.target.closest('[data-plan-slot]');
+		if (card) explain(Number(card.dataset.planSlot));
+		return;
+	}
+	if (state.tab === 'overlay') onOverlayClick(e);
+});
+$('panel').addEventListener('change', onOverlayEdit);
+$('panel').addEventListener('input', onOverlayEdit);
 $('refresh').addEventListener('click', async () => {
 	$('refresh').disabled = true;
 	try { await api('/api/refresh', { method: 'POST' }); await loadStatus(); await render(); }
@@ -1053,6 +1376,9 @@ function markClean() {
 // rebuilt on every tab switch.
 for (const evt of ['input', 'change']) {
 	document.addEventListener(evt, (e) => {
+		// The Home Assistant credentials are not part of the frame settings and are saved by their
+		// own button, so typing a token must not light up a Save that would not store it.
+		if (e.target.closest('.hass-setup')) return;
 		if (e.target.closest('aside') || e.target.closest('#panel')) markDirty();
 	});
 }
@@ -1064,6 +1390,10 @@ for (const id of ['album-all', 'album-none']) {
 
 const frame = {
 	on: false, paused: false, slots: [], i: -1, timer: null, layer: 0, settings: null,
+	// Widget values as the brain last reported them, what the remote has just asked for and the
+	// brain has not confirmed yet, and the outbound commands waiting for a hand to stop moving.
+	widgets: { tiles: {} }, pending: {}, commands: {},
+	interactive: false, focus: null, idle: null,
 };
 
 // Ticks the overlays without touching the photograph.
@@ -1074,10 +1404,21 @@ function frameTick() {
 	}, 10000);
 }
 
+// What the page believes it has to draw on. Reported with every batch a real screen asks for,
+// because "the margin looks wrong on the television" has several possible causes — the stylesheet,
+// the panel cropping its own edges, a viewport that is not the size of the screen — and they have
+// different fixes. This makes the question arithmetic instead of an argument.
+function viewportParams() {
+	return `&vw=${window.innerWidth}&vh=${window.innerHeight}` +
+	       `&dpr=${window.devicePixelRatio || 1}`;
+}
+
 async function frameStart() {
 	// A real screen asks for slots to play and reports them; the console only previews, so its
 	// browsing never lands in playback history.
-	const path = kiosk ? `/api/next?n=40&device=${encodeURIComponent(deviceName())}` : '/api/plan?n=40';
+	const path = kiosk
+		? `/api/next?n=40&device=${encodeURIComponent(deviceName())}${viewportParams()}`
+		: '/api/plan?n=40';
 
 	let plan;
 	try {
@@ -1104,7 +1445,10 @@ async function frameStart() {
 	$('frame').style.setProperty('--fade', parseDuration(frame.settings.transition_time) + 's');
 	applyDrift(frame.settings);
 	frameTick();
-	if (kiosk && !frame.events) listenForChanges();
+	await loadWidgetValues();
+	// Also in the console preview: the point of previewing a thermostat tile is seeing the number
+	// it will actually show, and seeing it change.
+	if (!frame.events) listenForChanges();
 	document.body.style.overflow = 'hidden';
 	if ($('frame').requestFullscreen) $('frame').requestFullscreen().catch(() => {});
 	frameNext(1);
@@ -1132,12 +1476,14 @@ function framePause() {
 }
 
 // Burn-in protection is a frame setting like any other, so the native client will read the same two
-// numbers and describe the same path.
+// numbers and describe the same path. The edge margin rides along because it lives on the same
+// element: both describe where the overlays sit rather than what they say.
 function applyDrift(f) {
 	const chrome = $('frame-chrome');
 	const on = f.overlay_drift !== false && (f.drift_amplitude || 0) > 0;
 	chrome.style.setProperty('--drift', (on ? f.drift_amplitude : 0) + 'px');
 	chrome.style.setProperty('--drift-period', (parseDuration(f.drift_period) || 240) + 's');
+	chrome.style.setProperty('--edge', f.edge_margin ?? 2.5);
 	chrome.style.animationPlayState = on ? 'running' : 'paused';
 }
 
@@ -1162,6 +1508,17 @@ function listenForChanges() {
 	source.addEventListener('selection', () => {
 		// Which photographs are eligible has changed, so the batch in hand is stale.
 		frameStart().catch(() => {});
+	});
+
+	// Entity values arrive with the event rather than as a nudge to go and ask: they change every
+	// few seconds and every screen in the house wants the same few hundred bytes.
+	source.addEventListener('widgets', (e) => {
+		try {
+			frame.widgets = JSON.parse(e.data);
+		} catch {
+			return;
+		}
+		if (frame.current) frameChrome(frame.current);
 	});
 }
 
@@ -1312,17 +1669,36 @@ function planMotion(slot, f) {
 
 function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi); }
 
+const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+
+// The corners are drawn as columns. Order within a corner is the order the widgets were arranged
+// in, and the corner itself stays put — bottom stacks grow upward, which the stylesheet does with
+// column-reverse rather than by reversing the list here.
 function frameChrome(slot) {
 	const f = frame.settings;
-	$('frame-chrome').innerHTML = (f.widgets || []).map((w) => renderWidget(w, slot, f)).join('');
+	const chrome = $('frame-chrome');
+
+	const bySlot = {};
+	for (const c of CORNERS) bySlot[c] = [];
+	for (const w of f.widgets || []) if (bySlot[w.slot]) bySlot[w.slot].push(w);
+
+	chrome.style.setProperty('--tile-bg', f.tile_background ?? 0.32);
+	chrome.innerHTML = CORNERS.map((c) => {
+		const inner = bySlot[c].map((w) => renderWidget(w, slot, f)).join('');
+		return inner ? `<div class="corner ${c}">${inner}</div>` : '';
+	}).join('');
+
+	// The chrome is rebuilt whenever a value changes, so the focus ring has to be re-applied to the
+	// new elements rather than living in them.
+	applyFocusRing();
 }
 
-// One corner, one widget. Scale is a multiplier on the widget's own sizes rather than a transform,
-// so a bigger clock stays crisp instead of being a magnified small one.
+// Scale is a multiplier on the widget's own sizes rather than a transform, so a bigger tile stays
+// crisp instead of being a magnified small one.
 function renderWidget(w, slot, f) {
 	const scale = w.scale || 1;
 	const box = (inner, extra = '') =>
-		`<div class="widget ${w.slot}" style="--w-scale:${scale}" ${extra}>${inner}</div>`;
+		`<div class="widget" style="--w-scale:${scale}" ${extra}>${inner}</div>`;
 
 	if (w.type === 'caption') {
 		const place = [slot.city, slot.country].filter(Boolean).join(', ');
@@ -1350,13 +1726,15 @@ function renderWidget(w, slot, f) {
 			(w.label ? `<div class="label">${escapeHTML(w.label)}</div>` : ''));
 	}
 
+	if (w.type === 'climate' || w.type === 'light') return renderTile(w, f);
+
 	if (w.type === 'entity') {
 		// Values are aggregated by the brain, so no screen ever holds a Home Assistant token.
-		const v = (slot.entities || {})[w.entity];
-		if (!v) return box(`<div class="value pending">—</div>` +
-			`<div class="label">${escapeHTML(w.label || w.entity)}</div>`);
-		return box(`<div class="value">${escapeHTML(v.value + (v.unit || ''))}</div>` +
-			`<div class="label">${escapeHTML(w.label || v.name || w.entity)}</div>`);
+		const t = widgetValue(w);
+		if (!t || !t.available) return box(`<div class="value pending">—</div>` +
+			`<div class="label">${escapeHTML(w.label || w.entity || 'entity')}</div>`);
+		return box(`<div class="value">${escapeHTML(t.value + (t.unit ? ' ' + t.unit : ''))}</div>` +
+			`<div class="label">${escapeHTML(w.label || t.name)}</div>`);
 	}
 
 	if (w.type === 'panel') {
@@ -1367,23 +1745,325 @@ function renderWidget(w, slot, f) {
 	return '';
 }
 
+// What the marker means. Taken from the same value system as the Stream Deck tiles: what the unit
+// is *doing* is the interesting fact, and "on but satisfied" is not the same as "off".
+const STATUS_MARK = {
+	heating: '#ff6a1f', preheating: '#ff9a4d', defrosting: '#7ee8fa',
+	cooling: '#2f9bff', drying: '#f5c518', fan: '#4fd18b',
+	idle: '#6b7280', off: '#3a3f4a', on: '#ffcf7a', unavailable: '#4a4a52',
+};
+
+const STATUS_WORD = {
+	heating: 'heating', preheating: 'warming up', defrosting: 'defrosting',
+	cooling: 'cooling', drying: 'drying', fan: 'fan', idle: 'idle', off: 'off',
+	on: 'on', unavailable: 'offline',
+};
+
+// A tile: name, the number that matters, the number it is aiming at, and whether it is doing
+// anything. Two units wide and one tall, so a column of them reads as a column.
+function renderTile(w, f) {
+	const t = widgetValue(w);
+	const plain = (f.tile_background ?? 0.32) === 0 ? ' plain' : '';
+	const attrs = `data-widget="${escapeHTML(w.id)}" data-entity="${escapeHTML(w.entity || '')}"` +
+		(t && t.available ? ` data-control="${escapeHTML(t.domain)}"` : '');
+
+	const shell = (inner, cls, mark) =>
+		`<div class="widget tile ${cls}${plain}" style="--w-scale:${w.scale || 1};--mark:${mark}"
+		      ${attrs}>${inner}
+			<span class="chev l">‹</span><span class="chev r">›</span>
+		</div>`;
+
+	const name = escapeHTML(w.label || (t && t.name) || w.entity || 'unassigned');
+
+	if (!t || !t.available) {
+		const why = !w.entity ? 'no entity'
+			: frame.widgets.configured === false ? 'no home assistant'
+			: t ? STATUS_WORD[t.status] || 'offline'
+			: 'waiting';
+		return shell(`
+			<div class="head"><span class="dot"></span><span class="name">${name}</span>
+				<span class="state">${escapeHTML(why)}</span></div>
+			<div class="nums"><span class="now">—</span></div>`, 'stale', STATUS_MARK.unavailable);
+	}
+
+	const pending = frame.pending[w.entity] && Date.now() < frame.pending[w.entity].until;
+	const word = STATUS_WORD[t.status] || t.status || '';
+	const active = t.active ? ' active' : '';
+
+	if (t.domain === 'climate') {
+		const now = t.current === undefined || t.current === null ? '—' : oneDecimal(t.current);
+		const set = t.target === undefined || t.target === null ? ''
+			: `<span class="set${pending ? ' pending' : ''}">` +
+			  `<span class="arrow">→</span>${oneDecimal(t.target)}°</span>`;
+		return shell(`
+			<div class="head"><span class="dot"></span><span class="name">${name}</span>
+				<span class="state">${escapeHTML(word)}</span></div>
+			<div class="nums">
+				<span class="now">${now}<span class="unit">°</span></span>${set}
+			</div>`, 'climate' + active, STATUS_MARK[t.status] || STATUS_MARK.idle);
+	}
+
+	// A light: brightness when it has any, otherwise the plain fact of being on.
+	const mark = t.on && t.colour ? t.colour : (t.on ? STATUS_MARK.on : STATUS_MARK.off);
+	const value = t.brightness === undefined || t.brightness === null
+		? `<span class="now">${t.on ? 'on' : 'off'}</span>`
+		: `<span class="now${pending ? ' pending' : ''}">${t.brightness}<span class="unit">%</span></span>`;
+	return shell(`
+		<div class="head"><span class="dot"></span><span class="name">${name}</span>
+			<span class="state">${escapeHTML(word)}</span></div>
+		<div class="nums">${value}</div>`, 'light' + active, mark);
+}
+
+function oneDecimal(v) {
+	return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+// ---- widget values -------------------------------------------------------
+//
+// The brain polls Home Assistant and pushes what it finds, so a screen holds no token and every
+// screen in the house sees the same number at the same time.
+
+// What the frame is showing for an entity: the brain's last word, with whatever the remote has just
+// asked for laid over the top. Without that overlay a press would appear to do nothing until the
+// next poll came back, which on a remote reads as a broken button and earns a second press.
+function widgetValue(w) {
+	if (!w.entity) return null;
+	const base = (frame.widgets.tiles || {})[w.entity];
+	if (!base) return null;
+
+	const pending = frame.pending[w.entity];
+	if (!pending || Date.now() >= pending.until) return base;
+	return { ...base, ...pending.patch };
+}
+
+// The optimistic value expires on a clock rather than when the brain agrees: if the command failed,
+// the tile snaps back to the truth a few seconds later, which is honest. Waiting for agreement
+// would leave a wrong number on the wall forever when it never comes.
+const OPTIMISM_MS = 5000;
+
+function optimistic(entity, patch) {
+	const held = frame.pending[entity];
+	frame.pending[entity] = {
+		patch: { ...(held ? held.patch : {}), ...patch },
+		until: Date.now() + OPTIMISM_MS,
+	};
+	if (frame.current) frameChrome(frame.current);
+}
+
+// Holding a direction on a remote produces a stream of presses. Sending one service call per press
+// would have the display fighting each echo on the way back, so the presses accumulate locally and
+// one call goes out when they stop.
+function queueCommand(entity, command, delay = 450) {
+	clearTimeout((frame.commands[entity] || {}).timer);
+	frame.commands[entity] = {
+		timer: setTimeout(async () => {
+			try {
+				await api('/api/widgets/command', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify(command),
+				});
+			} catch (err) {
+				// Nothing to show on a photo frame; the optimistic value expiring is the message.
+				console.warn('widget command failed', err);
+			}
+		}, delay),
+	};
+}
+
+async function loadWidgetValues() {
+	try {
+		frame.widgets = await api('/api/widgets');
+	} catch {
+		frame.widgets = frame.widgets || { tiles: {} };
+	}
+}
+
+// ---- the interactive mode ------------------------------------------------
+//
+// Up on the remote hands the pad to the widgets; Back, or a while of nothing, hands it back to the
+// slideshow. The slideshow itself never stops — pausing it would make adjusting a thermostat feel
+// like interrupting the photographs, and it is a photo frame first.
+
+const FOCUS_IDLE_MS = 12000;
+
+function controllable() {
+	return [...$('frame-chrome').querySelectorAll('[data-control]')];
+}
+
+function widgetByID(id) {
+	return (frame.settings.widgets || []).find((w) => w.id === id);
+}
+
+// The single entry point for a directional pad, whether it arrives from a keyboard or from the
+// Android shell forwarding a remote. Returns whether the press was used, which is how the host
+// knows if Back means "leave the widgets" or "leave the screensaver".
+function frameKey(name) {
+	if (!frame.on) return false;
+
+	if (!frame.interactive) {
+		switch (name) {
+			case 'up': case 'down': return enterFocus();
+			case 'right': frameNext(1); return true;
+			case 'left': frameNext(-1); return true;
+			case 'ok': framePause(); return true;
+			default: return false;
+		}
+	}
+
+	nudgeIdle();
+	switch (name) {
+		case 'up': moveFocus(-1); return true;
+		case 'down': moveFocus(1); return true;
+		case 'left': adjustFocused(-1); return true;
+		case 'right': adjustFocused(1); return true;
+		case 'ok': toggleFocused(); return true;
+		case 'back': leaveFocus(); return true;
+	}
+	return true;
+}
+
+function enterFocus() {
+	const items = controllable();
+	if (!items.length) return false; // nothing to drive: let the press mean what it usually means
+
+	frame.interactive = true;
+	frame.focus = items[0].dataset.widget;
+	$('frame').classList.add('interactive');
+	applyFocusRing();
+	nudgeIdle();
+	host('setInteractive', true);
+	return true;
+}
+
+function leaveFocus() {
+	if (!frame.interactive) return;
+	frame.interactive = false;
+	frame.focus = null;
+	clearTimeout(frame.idle);
+	$('frame').classList.remove('interactive');
+	applyFocusRing();
+	host('setInteractive', false);
+}
+
+// Walking away is how this mode ends most of the time: nobody presses Back on a photo frame.
+function nudgeIdle() {
+	clearTimeout(frame.idle);
+	frame.idle = setTimeout(leaveFocus, FOCUS_IDLE_MS);
+}
+
+function moveFocus(step) {
+	const items = controllable();
+	if (!items.length) return leaveFocus();
+	const at = items.findIndex((el) => el.dataset.widget === frame.focus);
+	const next = items[((at < 0 ? 0 : at + step) + items.length) % items.length];
+	frame.focus = next.dataset.widget;
+	applyFocusRing();
+}
+
+function applyFocusRing() {
+	const items = controllable();
+	if (frame.interactive && !items.some((el) => el.dataset.widget === frame.focus)) {
+		// The widget that had the focus is gone — the settings changed, or it went unavailable.
+		frame.focus = items.length ? items[0].dataset.widget : null;
+		if (!frame.focus) leaveFocus();
+	}
+	for (const el of items) {
+		el.classList.toggle('focused', frame.interactive && el.dataset.widget === frame.focus);
+	}
+}
+
+function focused() {
+	if (!frame.interactive || !frame.focus) return null;
+	const w = widgetByID(frame.focus);
+	if (!w) return null;
+	const t = widgetValue(w);
+	return t && t.available ? { w, t } : null;
+}
+
+// Left and right move the value the tile is about: the setpoint on a thermostat, brightness on a
+// light. Up and down move between tiles. Two axes, no second mode to be in.
+function adjustFocused(direction) {
+	const target = focused();
+	if (!target) return;
+	const { w, t } = target;
+
+	if (t.domain === 'climate') {
+		const step = t.step || 0.5;
+		const from = t.target ?? t.current ?? 20;
+		const min = t.min_temp ?? 5;
+		const max = t.max_temp ?? 35;
+		// Snap to the entity's own step, which also keeps 25.700000000000003 off the wall.
+		const next = clamp(Math.round((from + direction * step) / step) * step, min, max);
+		if (next === t.target) return;
+		optimistic(w.entity, { target: next });
+		queueCommand(w.entity, { entity: w.entity, action: 'set_temperature', value: next });
+		return;
+	}
+
+	if (t.domain === 'light') {
+		if (t.brightness === undefined || t.brightness === null) return;
+		const next = clamp(t.brightness + direction * 10, 0, 100);
+		if (next === t.brightness) return;
+		optimistic(w.entity, { brightness: next, on: next > 0, active: next > 0 });
+		queueCommand(w.entity, { entity: w.entity, action: 'set_brightness', value: next });
+	}
+}
+
+function toggleFocused() {
+	const target = focused();
+	if (!target) return;
+	const { w, t } = target;
+
+	if (t.domain === 'climate') {
+		const goingOff = t.mode !== 'off';
+		optimistic(w.entity, {
+			mode: goingOff ? 'off' : 'heat',
+			status: goingOff ? 'off' : 'idle',
+			active: false,
+		});
+	} else {
+		const on = !t.on;
+		optimistic(w.entity, { on, active: on, status: on ? 'on' : 'off' });
+	}
+	// A toggle is one press with one meaning, so it goes out at once rather than being debounced
+	// like a value somebody is dialling in.
+	queueCommand(w.entity, { entity: w.entity, action: 'toggle' }, 0);
+}
+
+// The Android shell, when there is one. It needs to know whether the page is using the pad, so that
+// Back can mean "leave the widgets" here and "leave the screensaver" everywhere else.
+function host(method, ...args) {
+	try {
+		const bridge = window.ChromatropeHost;
+		if (bridge && typeof bridge[method] === 'function') bridge[method](...args);
+	} catch { /* running in a plain browser */ }
+}
+
 function formatDate(iso) {
 	return new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
 }
 
 $('frame-start').addEventListener('click', () => frameStart().catch((e) => notice(e.message, true)));
+
+// A keyboard is a remote with more buttons. Mapping it onto the same five names means the
+// interaction can be developed and argued about in a browser rather than only on a television.
+const KEY_NAMES = {
+	ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+	Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back',
+};
+
 document.addEventListener('keydown', (e) => {
 	if (!frame.on) {
 		if (e.key === 'f' && e.target.tagName !== 'INPUT') frameStart().catch(() => {});
 		return;
 	}
-	if (e.key === 'Escape') frameStop();
-	else if (e.key === 'ArrowRight') frameNext(1);
-	else if (e.key === 'ArrowLeft') frameNext(-1);
-	else if (e.key === ' ') {
-		e.preventDefault();
-		framePause();
-	}
+	const name = KEY_NAMES[e.key];
+	if (!name) return;
+	e.preventDefault();
+	if (frameKey(name)) return;
+	// Unused, which for Back means leaving — the console has something to go back to.
+	if (name === 'back') frameStop();
 });
 
 // Kiosk: the same player, with the console taken away. A television has no use for sliders, and a

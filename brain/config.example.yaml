@@ -43,6 +43,25 @@ immich:
     base_url: http://<immich-host>:2283
     api_key: <api-key>
 
+# Home Assistant, for the thermostat and light widgets. Optional: without it those widgets have
+# nothing to show and everything else is unaffected.
+#
+# This can also be set in the admin console, and what is set there wins — see docs/widgets.md for
+# why a credential gets an exception to the config-file rule. Leave the section out entirely if you
+# would rather type it in once and never keep it on disk here.
+#
+# The token is a long-lived access token: Home Assistant → your profile → Security → Long-lived
+# access tokens. Mint it for an account whose permissions are what a photo frame should have; this
+# is the credential that lets a remote control turn the heating off.
+hass:
+  base_url: http://<home-assistant-host>:8123
+  token: <long-lived-access-token>
+  # A home instance behind a private CA usually needs this. It is opt-in on purpose.
+  insecure_tls: false
+  # How often the entities currently on a frame are re-read. Only those are polled, never the whole
+  # instance.
+  poll_interval: 5s
+
 # What gets shown. See docs/selection-model.md for why each knob exists; the values below are the
 # defaults, so the whole section can be omitted.
 selection:

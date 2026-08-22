@@ -17,9 +17,23 @@ can never disturb a screensaver somebody is using.
   blocked third-party screensavers since 2022, so on that hardware it is the only way in. It also
   makes the thing testable without waiting for a device to go idle.
 
-The remote is handled by the host rather than the page, because a directional pad arrives as key
-events to the app and the page has no way to hear them until it has focus — which, on a screensaver,
-it may never take. Right and left move through the plan; centre pauses; back ends the dream.
+## The remote
+
+Handled by the host rather than the page, because a directional pad arrives as key events to the app
+and the page has no way to hear them until it has focus — which, on a screensaver, it may never take.
+
+The shell does not interpret the pad; it forwards every direction to one entry point in the page,
+`frameKey('up'|'down'|'left'|'right'|'ok'|'back')`, and the page decides what the press means.
+Left and right move through the plan while the slideshow has the pad and adjust a thermostat while
+the widgets do — and only the page knows which of those is true.
+
+**Back is the exception, and the reason there is a bridge at all.** It means *stop adjusting the
+thermostat* while the page is interactive and *wake the television up* otherwise.
+`evaluateJavascript` answers asynchronously while `dispatchKeyEvent` has to decide now, so the page
+tells the shell when the mode changes — `ChromatropeHost.setInteractive(bool)`, one method, nothing
+else exposed — and the shell remembers.
+
+The interactive mode itself is [widgets.md](widgets.md).
 
 ## What it renders
 
@@ -82,3 +96,18 @@ Read the percentiles rather than the "janky frames" percentage: a renderer that 
 just past the vsync budget reports ~98 % janky while looking perfectly smooth, and one that misses
 badly but rarely reports far less. `Number Missed Vsync` and the 50th/99th percentiles are what
 actually describe the experience.
+
+### What size does it think it is
+
+The player reports its viewport with every batch it asks for, and `GET /api/status` (and the
+console's status bar) shows it per screen. When a margin looks wrong on the television and right in a
+browser, this is the first thing to read: `1920×1080` physical against a `960×540` CSS viewport at
+dpr 2 means the page has the whole screen and the stylesheet is what to argue with. Anything else
+means the window is not the display, and no amount of CSS will fix it.
+
+For reference, the display side of the same question:
+
+```sh
+adb shell wm size; adb shell wm density
+adb shell dumpsys window windows | grep -A6 <pkg>   # mFrame, mAppBounds, w…dp h…dp
+```

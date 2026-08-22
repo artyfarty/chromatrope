@@ -8,10 +8,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strconv"
+	"sync"
 	"time"
 
 	"chromatrope/brain/internal/config"
+	"chromatrope/brain/internal/hass"
 	"chromatrope/brain/internal/immich"
 	"chromatrope/brain/internal/media"
 	"chromatrope/brain/internal/playlist"
@@ -26,11 +29,74 @@ type Server struct {
 	media   *media.Server
 	cfg     *config.Config
 	events_ *broker
+
+	hass    *hass.Watcher
+	hassMu  sync.Mutex
+	hassSet HASSSettings
+
+	screensMu sync.Mutex
+	screens   map[string]screen
+}
+
+// screen is what a player says about itself when it asks for slots.
+//
+// It exists because a layout that looks wrong on a television is otherwise impossible to argue
+// about: "the margin at the top looks smaller than the one at the side" could be the stylesheet, the
+// panel cropping its edges, or a viewport that is not the size of the screen, and those have
+// different fixes. Having each screen state its own viewport turns the question into arithmetic.
+type screen struct {
+	Width  int       `json:"width"`  // CSS pixels the page believes it has
+	Height int       `json:"height"` // ditto
+	DPR    float64   `json:"dpr"`    // device pixel ratio, so physical size is width × dpr
+	Agent  string    `json:"agent"`
+	Seen   time.Time `json:"seen"`
+}
+
+func (s *Server) noteScreen(device string, r *http.Request) {
+	q := r.URL.Query()
+	width, _ := strconv.Atoi(q.Get("vw"))
+	height, _ := strconv.Atoi(q.Get("vh"))
+	if width == 0 || height == 0 {
+		return
+	}
+	dpr, _ := strconv.ParseFloat(q.Get("dpr"), 64)
+
+	s.screensMu.Lock()
+	defer s.screensMu.Unlock()
+	if s.screens == nil {
+		s.screens = map[string]screen{}
+	}
+	was, known := s.screens[device]
+	now := screen{Width: width, Height: height, DPR: dpr, Agent: r.UserAgent(), Seen: time.Now()}
+	s.screens[device] = now
+	if !known || was.Width != width || was.Height != height || was.DPR != dpr {
+		slog.Info("screen viewport", "device", device,
+			"css", strconv.Itoa(width)+"x"+strconv.Itoa(height), "dpr", dpr,
+			"physical", strconv.Itoa(int(float64(width)*dpr))+"x"+strconv.Itoa(int(float64(height)*dpr)))
+	}
 }
 
 // New builds the server.
 func New(planner *playlist.Planner, src immich.Source, hist *store.Store, server *media.Server, cfg *config.Config) *Server {
 	return &Server{planner: planner, src: src, hist: hist, media: server, cfg: cfg, events_: newBroker()}
+}
+
+// WithHomeAssistant attaches the entity watcher and starts it following whatever the overlay
+// currently shows. Separate from New because Home Assistant is optional: without it the entity
+// widgets have nothing to display and everything else is unaffected.
+func (s *Server) WithHomeAssistant(w *hass.Watcher, saved HASSSettings) *Server {
+	s.hass = w
+	s.hassSet = saved
+	w.Watch(s.planner.Frame().Entities())
+	return s
+}
+
+// PublishWidgets pushes the current entity values to every connected screen. The watcher calls this
+// when a value it is following actually changes.
+func (s *Server) PublishWidgets() {
+	if s.hass != nil {
+		s.events_.publishData("widgets", s.hass.Snapshot())
+	}
 }
 
 // Handler returns the routed handler.
@@ -47,6 +113,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/frame", s.putFrame)
 	mux.HandleFunc("POST /api/refresh", s.refresh)
 	mux.HandleFunc("GET /api/events", s.events)
+
+	mux.HandleFunc("GET /api/widgets", s.widgets)
+	mux.HandleFunc("POST /api/widgets/command", s.widgetCommand)
+	mux.HandleFunc("GET /api/hass", s.getHASS)
+	mux.HandleFunc("PUT /api/hass", s.putHASS)
+	mux.HandleFunc("GET /api/hass/entities", s.hassEntities)
 
 	// /api/plan previews without recording; /api/next is what a frame consumes. Keeping them
 	// separate is what stops the admin UI's constant re-planning from poisoning playback history.
@@ -114,7 +186,27 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 			"latest":  nullableTime(stats.Latest),
 		},
 		"media_cache": map[string]any{"items": cachedItems, "bytes": cachedBytes},
+		"screens":     s.screenList(),
 	})
+}
+
+func (s *Server) screenList() []map[string]any {
+	s.screensMu.Lock()
+	defer s.screensMu.Unlock()
+
+	out := make([]map[string]any, 0, len(s.screens))
+	for name, sc := range s.screens {
+		out = append(out, map[string]any{
+			"device": name, "width": sc.Width, "height": sc.Height, "dpr": sc.DPR,
+			"physical_width":  int(float64(sc.Width) * sc.DPR),
+			"physical_height": int(float64(sc.Height) * sc.DPR),
+			"seen":            sc.Seen,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i]["device"].(string) < out[j]["device"].(string)
+	})
+	return out
 }
 
 func (s *Server) users(w http.ResponseWriter, r *http.Request) {
@@ -227,6 +319,11 @@ func (s *Server) putFrame(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	// Which entities matter is decided by which widgets exist, so the watcher follows the overlay
+	// rather than being configured twice.
+	if s.hass != nil {
+		s.hass.Watch(s.planner.Frame().Entities())
+	}
 	// Presentation changes apply to the photograph already on screen, so screens take these without
 	// interrupting what they are showing.
 	s.events_.publish("frame")
@@ -256,6 +353,9 @@ func (s *Server) plan(record bool) http.HandlerFunc {
 		if device == "" && record {
 			fail(w, http.StatusBadRequest, errors.New("device is required when requesting slots to play"))
 			return
+		}
+		if record {
+			s.noteScreen(device, r)
 		}
 
 		slots, diag, err := s.planner.Plan(r.Context(), playlist.Options{

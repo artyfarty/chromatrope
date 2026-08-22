@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -18,36 +20,57 @@ import (
 // reconnection logic.
 type broker struct {
 	mu          sync.Mutex
-	subscribers map[chan string]struct{}
+	subscribers map[chan event]struct{}
+}
+
+// event is one notification. Most carry nothing — "your settings are stale, go and ask" — because
+// what changed is small and the client has to re-read anyway. Widget values are the exception: they
+// change every few seconds and are a few hundred bytes, so they travel in the event itself rather
+// than provoking a round trip per change from every screen in the house.
+type event struct {
+	kind string
+	data string
 }
 
 func newBroker() *broker {
-	return &broker{subscribers: map[chan string]struct{}{}}
+	return &broker{subscribers: map[chan event]struct{}{}}
 }
 
 // publish tells every connected screen that something changed. It never blocks: a screen too busy
 // to read is a screen that will catch up on its next batch anyway, and one stuck client must not
 // hold up a settings save.
-func (b *broker) publish(kind string) {
+func (b *broker) publish(kind string) { b.send(event{kind: kind}) }
+
+// publishData carries a payload with the notification.
+func (b *broker) publishData(kind string, v any) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		slog.Error("encode event", "kind", kind, "error", err)
+		return
+	}
+	b.send(event{kind: kind, data: string(raw)})
+}
+
+func (b *broker) send(e event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for ch := range b.subscribers {
 		select {
-		case ch <- kind:
+		case ch <- e:
 		default:
 		}
 	}
 }
 
-func (b *broker) subscribe() chan string {
-	ch := make(chan string, 4)
+func (b *broker) subscribe() chan event {
+	ch := make(chan event, 4)
 	b.mu.Lock()
 	b.subscribers[ch] = struct{}{}
 	b.mu.Unlock()
 	return ch
 }
 
-func (b *broker) unsubscribe(ch chan string) {
+func (b *broker) unsubscribe(ch chan event) {
 	b.mu.Lock()
 	delete(b.subscribers, ch)
 	b.mu.Unlock()
@@ -72,6 +95,16 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	ch := s.events_.subscribe()
 	defer s.events_.unsubscribe(ch)
 
+	// A screen that has just connected has no widget values at all, and waiting for the next change
+	// would leave a thermostat blank for however long the room stays as it is. Open with the
+	// current snapshot, so connecting and being up to date are the same act.
+	if s.hass != nil {
+		if raw, err := json.Marshal(s.hass.Snapshot()); err == nil {
+			fmt.Fprintf(w, "event: widgets\ndata: %s\n\n", raw)
+			flusher.Flush()
+		}
+	}
+
 	// Something has to cross the wire periodically, or a proxy or a sleeping network stack will
 	// quietly drop a connection that has been silent for an hour.
 	keepalive := time.NewTicker(25 * time.Second)
@@ -81,8 +114,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case kind := <-ch:
-			fmt.Fprintf(w, "event: %s\ndata: {}\n\n", kind)
+		case e := <-ch:
+			data := e.data
+			if data == "" {
+				data = "{}"
+			}
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.kind, data)
 			flusher.Flush()
 		case <-keepalive.C:
 			fmt.Fprint(w, ": keepalive\n\n")

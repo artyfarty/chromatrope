@@ -16,6 +16,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"chromatrope/brain/internal/hass"
 	"chromatrope/brain/internal/immich"
 	"chromatrope/brain/internal/selection"
 )
@@ -25,6 +26,29 @@ type Config struct {
 	Immich    Immich    `yaml:"immich"`
 	Selection Selection `yaml:"selection"`
 	Store     Store     `yaml:"store"`
+	HASS      HASS      `yaml:"hass"`
+}
+
+// HASS is the Home Assistant instance the entity widgets read from and act on. Optional: without
+// it, entity widgets simply have nothing to show, and everything else works as before.
+type HASS struct {
+	BaseURL string `yaml:"base_url"`
+	// Token is a long-lived access token. Mint it for an account whose permissions are what a photo
+	// frame should have — this is the credential that lets a remote control turn the heating off.
+	Token string `yaml:"token"`
+	// InsecureTLS accepts a self-signed certificate, which a home instance behind a private CA
+	// usually has.
+	InsecureTLS bool `yaml:"insecure_tls"`
+	// PollInterval is how often the entities currently on a frame are re-read.
+	PollInterval Duration `yaml:"poll_interval"`
+}
+
+// Configured reports whether there is an instance to talk to.
+func (h HASS) Configured() bool { return h.BaseURL != "" && h.Token != "" }
+
+// Client renders the connector's own configuration.
+func (h HASS) Client() hass.Config {
+	return hass.Config{BaseURL: h.BaseURL, Token: h.Token, InsecureTLS: h.InsecureTLS}
 }
 
 // Store is where the brain keeps its own state — playback history, and later per-device settings.
@@ -418,6 +442,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Immich.RefreshInterval == 0 {
 		c.Immich.RefreshInterval = Duration(15 * time.Minute)
+	}
+	if c.HASS.PollInterval == 0 {
+		c.HASS.PollInterval = Duration(hass.DefaultPollInterval)
 	}
 	// ExemptAlbumPattern stays empty by default, always: any real pattern describes one person's
 	// library and belongs only in their own config file.

@@ -29,6 +29,8 @@ TV (Kotlin, Compose + GL ES)
 | Decode, bitmap cache, frame pacing | TV | Dominates device memory; must be controlled locally. |
 | Playback continuity when the NAS is down | TV | See degraded mode below. |
 | Telling screens that settings changed | brain | A push, not a poll: see [brain-api.md](brain-api.md). |
+| Acting on a Home Assistant entity | brain | The token is there, and the allowlist of what may be acted on is "what a widget currently shows": see [widgets.md](widgets.md). |
+| Which widget the remote is pointing at | TV | Focus is a property of the screen somebody is standing in front of, not of the house. |
 
 ## Data flow for one slot
 
