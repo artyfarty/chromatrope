@@ -193,14 +193,20 @@ func (s *Store) Albums(ctx context.Context, viewers []string) ([]immich.Album, e
 		SELECT al.id::text,
 		       al."albumName",
 		       count(*)::int,
-		       COALESCE((max(a."localDateTime")::date - min(a."localDateTime")::date), 0)::int
+		       COALESCE((max(a."localDateTime")::date - min(a."localDateTime")::date), 0)::int,
+		       max(a."localDateTime"),
+		       COALESCE(
+		           NULLIF(al."albumThumbnailAssetId"::text, ''),
+		           (array_agg(a.id::text ORDER BY a."localDateTime" DESC))[1]
+		       )
 		FROM album al
 		JOIN album_asset aa ON aa."albumId" = al.id
 		JOIN asset a ON a.id = aa."assetId"
 		WHERE al."deletedAt" IS NULL AND ` + playable + ` AND a.type = 'IMAGE'` +
 		visibleAlbum(p, `al.id`, viewers) + `
 		GROUP BY al.id, al."albumName"
-		ORDER BY count(*) DESC`
+		-- Newest photo first, the order Immich itself presents albums in.
+		ORDER BY max(a."localDateTime") DESC`
 
 	rows, err := s.pool.Query(ctx, sql, p.args...)
 	if err != nil {
@@ -211,7 +217,8 @@ func (s *Store) Albums(ctx context.Context, viewers []string) ([]immich.Album, e
 	var albums []immich.Album
 	for rows.Next() {
 		var al immich.Album
-		if err := rows.Scan(&al.ID, &al.Name, &al.Assets, &al.SpreadDays); err != nil {
+		if err := rows.Scan(&al.ID, &al.Name, &al.Assets, &al.SpreadDays,
+			&al.LatestAt, &al.CoverAssetID); err != nil {
 			return nil, fmt.Errorf("scan album: %w", err)
 		}
 		albums = append(albums, al)

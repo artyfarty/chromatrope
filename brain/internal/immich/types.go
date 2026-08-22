@@ -117,6 +117,13 @@ type Album struct {
 	// SpreadDays is the distance between its earliest and latest capture date. It separates events
 	// (days) from collections (years) — the distinction the sampler weights on.
 	SpreadDays int
+
+	// LatestAt is the capture time of its newest photo. Immich orders albums by this, and a picker
+	// that orders them differently makes people hunt for an album they just saw in Immich.
+	LatestAt time.Time
+	// CoverAssetID is the album's chosen thumbnail, falling back to its newest photo when nobody
+	// picked one.
+	CoverAssetID string
 }
 
 // Face is one detected face.

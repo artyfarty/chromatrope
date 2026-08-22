@@ -133,6 +133,22 @@
 	              padding: .6vh 1.4vw; border-radius: 999px; }
 	#frame:hover .hud, #frame.paused .hud { opacity: .85; }
 
+	/* Album picker: covers, because a person recognises an album by its picture long before its
+	   name — and Immich shows them the same way. */
+	.albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+	.album { display: block; position: relative; border: 1px solid var(--line); border-radius: 8px;
+	         overflow: hidden; background: var(--panel); cursor: pointer; margin: 0; }
+	.album.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+	.album .cover { aspect-ratio: 3 / 2; background: var(--panel-2); position: relative; }
+	.album .cover img { width: 100%; height: 100%; object-fit: cover; display: block;
+	                    transition: opacity .15s; }
+	.album:not(.on) .cover img { opacity: .42; }
+	.album input { position: absolute; top: 8px; left: 8px; z-index: 2; width: 17px; height: 17px;
+	               accent-color: var(--accent); }
+	.album .who { padding: 8px 10px; font-size: 12px; }
+	.album .who .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.album .who .s { color: var(--ink-dim); display: flex; justify-content: space-between; gap: 6px; }
+
 	.notice { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent);
 	          border-radius: 4px; background: var(--panel); margin-bottom: 16px; font-size: 13px; }
 	.err { border-left-color: #c66; }
@@ -548,6 +564,8 @@ function explain(index) {
 // The album picker. Selection lives in state until saved, so a click does not cost a re-plan of a
 // twenty-thousand-photo library.
 async function showAlbums() {
+	// Immich orders albums by their newest photo, and the brain returns them that way. A picker
+	// that sorted differently would make people hunt for an album they had just been looking at.
 	const albums = await api('/api/albums');
 	if (!state.albumSelection) {
 		const chosen = (state.settings.sources.album_ids || []);
@@ -558,52 +576,59 @@ async function showAlbums() {
 	}
 	const sel = state.albumSelection;
 
-	const rows = albums.map((a) => `
-		<tr>
-			<td style="width:28px"><input type="checkbox" data-album="${a.id}" ${sel.ids.has(a.id) ? 'checked' : ''}></td>
-			<td class="name" title="${escapeHTML(a.name)}">${escapeHTML(a.name)}</td>
-			<td><span class="tag${a.event ? ' event' : ''}">${a.event ? 'event' : 'collection'}</span></td>
-			<td>${a.assets.toLocaleString()}</td>
-			<td>${a.spread_days.toLocaleString()} d</td>
-		</tr>`).join('');
+	const cards = albums.map((a) => {
+		const on = sel.ids.has(a.id);
+		const cover = a.cover
+			? `<img loading="lazy" src="${a.cover}" alt="">`
+			: '';
+		return `<label class="album ${on ? 'on' : ''}" data-album-card="${a.id}">
+			<input type="checkbox" data-album="${a.id}" ${on ? 'checked' : ''}>
+			<div class="cover">${cover}</div>
+			<div class="who">
+				<div class="n" title="${escapeHTML(a.name)}">${escapeHTML(a.name)}</div>
+				<div class="s">
+					<span>${a.assets.toLocaleString()} photos</span>
+					<span>${a.latest ? a.latest.slice(0, 7) : ''}</span>
+				</div>
+			</div>
+		</label>`;
+	}).join('');
 
 	$('panel').innerHTML = `
 		<div class="diag">
-			<span id="album-count"><b>${sel.all ? albums.length : sel.ids.size}</b> of ${albums.length} albums</span>
+			<span id="album-count"><b>${sel.ids.size}</b> of ${albums.length} albums</span>
 			<span><button class="ghost" id="album-all">Select all</button>
 			      <button class="ghost" id="album-none">Select none</button></span>
 			<span><input type="text" id="album-filter" placeholder="filter by name" style="width:200px"></span>
-			<span>changes apply on Save</span>
+			<span>newest first · changes apply on Save</span>
 		</div>
-		<table><thead><tr>
-			<th></th><th>Album</th><th>Shape</th><th>Photos</th><th>Spread</th>
-		</tr></thead><tbody id="album-rows">${rows}</tbody></table>`;
+		<div class="albums" id="album-grid">${cards}</div>`;
 
 	const refreshCount = () => {
 		sel.all = sel.ids.size === albums.length;
 		$('album-count').innerHTML = `<b>${sel.ids.size}</b> of ${albums.length} albums`;
 	};
-	$('album-rows').addEventListener('change', (e) => {
+	const setAll = (want) => {
+		albums.forEach((a) => (want ? sel.ids.add(a.id) : sel.ids.delete(a.id)));
+		document.querySelectorAll('[data-album]').forEach((c) => { c.checked = want; });
+		document.querySelectorAll('[data-album-card]').forEach((c) => c.classList.toggle('on', want));
+		refreshCount();
+	};
+
+	$('album-grid').addEventListener('change', (e) => {
 		const id = e.target.dataset.album;
 		if (!id) return;
 		e.target.checked ? sel.ids.add(id) : sel.ids.delete(id);
+		e.target.closest('[data-album-card]').classList.toggle('on', e.target.checked);
 		refreshCount();
 	});
-	$('album-all').addEventListener('click', () => {
-		albums.forEach((a) => sel.ids.add(a.id));
-		document.querySelectorAll('[data-album]').forEach((c) => { c.checked = true; });
-		refreshCount();
-	});
-	$('album-none').addEventListener('click', () => {
-		sel.ids.clear();
-		document.querySelectorAll('[data-album]').forEach((c) => { c.checked = false; });
-		refreshCount();
-	});
+	$('album-all').addEventListener('click', () => setAll(true));
+	$('album-none').addEventListener('click', () => setAll(false));
 	$('album-filter').addEventListener('input', (e) => {
 		const q = e.target.value.toLowerCase();
-		document.querySelectorAll('#album-rows tr').forEach((tr) => {
-			const name = tr.querySelector('.name').textContent.toLowerCase();
-			tr.style.display = name.includes(q) ? '' : 'none';
+		document.querySelectorAll('[data-album-card]').forEach((card) => {
+			const name = card.querySelector('.n').textContent.toLowerCase();
+			card.style.display = name.includes(q) ? '' : 'none';
 		});
 	});
 }

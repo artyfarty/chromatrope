@@ -163,11 +163,17 @@ func (s *Server) albums(w http.ResponseWriter, r *http.Request) {
 
 	out := make([]map[string]any, 0, len(albums))
 	for _, al := range albums {
+		cover := ""
+		if al.CoverAssetID != "" {
+			cover = "/media/" + al.CoverAssetID + "?size=thumbnail"
+		}
 		out = append(out, map[string]any{
 			"id":          al.ID,
 			"name":        al.Name,
 			"assets":      al.Assets,
 			"spread_days": al.SpreadDays,
+			"latest":      al.LatestAt,
+			"cover":       cover,
 			"event":       sel.EventSpreadDays > 0 && al.SpreadDays <= sel.EventSpreadDays,
 			"selected":    all || selected[al.ID],
 		})
