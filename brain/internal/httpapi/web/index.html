@@ -448,8 +448,6 @@
 				subject on screen the whole slot; wide shows more of the picture.</div>
 			</label>
 		</section>
-
-	</aside>
 		</div>
 		<div id="panel"></div>
 	</div>
@@ -1581,7 +1579,7 @@ for (const evt of ['input', 'change']) {
 		// The Home Assistant credentials are not part of the frame settings and are saved by their
 		// own button, so typing a token must not light up a Save that would not store it.
 		if (e.target.closest('.hass-setup')) return;
-		if (e.target.closest('aside') || e.target.closest('#panel')) markDirty();
+		if (e.target.closest('#settings') || e.target.closest('#panel')) markDirty();
 	});
 }
 for (const id of ['album-all', 'album-none']) {
