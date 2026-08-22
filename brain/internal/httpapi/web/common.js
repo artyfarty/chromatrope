@@ -13,7 +13,11 @@ async function api(path, opts) {
 	if (!res.ok) {
 		let detail = res.statusText;
 		try { detail = (await res.json()).error || detail; } catch {}
-		throw new Error(detail);
+		const err = new Error(detail);
+		// Carried on the error because 401 is the one status callers act on rather than report: a
+		// frame answers it by asking to be paired, and the console by drawing its login form.
+		err.status = res.status;
+		throw err;
 	}
 	return res.status === 204 ? null : res.json();
 }

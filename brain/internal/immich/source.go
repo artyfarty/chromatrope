@@ -21,6 +21,13 @@ const (
 // ErrNoRendition means Immich has no such rendition for the asset yet.
 var ErrNoRendition = errors.New("no such rendition")
 
+// ErrBadCredentials means the email and password together do not name anybody. One error for
+// several causes on purpose — see Source.Authenticate.
+var ErrBadCredentials = errors.New("that email and password do not match an account")
+
+// ErrNotAdmin means the account is real but does not administer the server.
+var ErrNotAdmin = errors.New("that account is not an administrator of this Immich server")
+
 // RenditionInfo is a generated image plus the shape it should display as.
 type RenditionInfo struct {
 	Path string
@@ -77,6 +84,20 @@ type Source interface {
 	// users, and fails on anything it cannot match. Configuration should name people the way a
 	// person would.
 	ResolveViewers(ctx context.Context, refs []string) ([]User, error)
+
+	// Authenticate checks an account's own password, so the brain's console can be entered by the
+	// people who already administer the library it reads.
+	//
+	// Deliberately not a user database of our own. A photo frame that grows its own accounts is a
+	// second set of passwords to forget, a second place to revoke somebody from, and a second
+	// thing to get wrong; the server whose photographs these are already knows who is allowed.
+	//
+	// Returns ErrBadCredentials for a wrong password, an unknown account, or an account that has
+	// no password at all — one error, because distinguishing them tells whoever is guessing which
+	// half of the guess was right. Returns ErrNotAdmin for a real account that is not an
+	// administrator: that one is worth saying, because it is not a typo and no amount of retrying
+	// will help.
+	Authenticate(ctx context.Context, email, password string) (User, error)
 
 	// Albums returns the albums visible to the given viewers, with the size and temporal spread
 	// the sampler weights on. No viewers means every album on the server.

@@ -1011,7 +1011,7 @@ async function render() {
 	try {
 		await ({ plan: showPlan, albums: showAlbums, overlay: showOverlay,
 		         buckets: showBuckets, faces: showFaces, verdicts: showVerdicts,
-		         settings: showSettings })[state.tab]();
+		         devices: showDevices, settings: showSettings })[state.tab]();
 		if (state.mediaOK) notice('');
 	} catch (err) {
 		notice(err.message, true);
@@ -1060,6 +1060,7 @@ $('panel').addEventListener('click', (e) => {
 		return;
 	}
 	if (state.tab === 'overlay') onOverlayClick(e);
+	if (state.tab === 'devices') onDevicesClick(e);
 	if (state.tab === 'verdicts' && e.target.id === 'immich-save') saveImmichLink();
 	if (state.tab === 'faces' && e.target.dataset.facesScope) {
 		state.facesScope = e.target.dataset.facesScope;
@@ -1217,13 +1218,182 @@ $('frame-start').addEventListener('click', () => frameStart().catch((e) => notic
 // the preview shows the sliders as they stand rather than as they were last stored.
 window.frameOverrides = () => (state.frame ? readFrame() : null);
 
+// ---- the door ------------------------------------------------------------
+//
+// There are no accounts here. The Immich server whose photographs these are already knows who is
+// allowed, and it is asked; a photo frame that grows its own passwords is a second thing to forget
+// and a second place to revoke somebody from.
+
+async function whoAmI() {
+	const res = await fetch('/api/session');
+	if (res.ok) return res.json();
+	return null;
+}
+
+function showGate(firstRun) {
+	$('gate').hidden = false;
+	if (firstRun) {
+		// A brain nobody has ever signed into is a login screen for a reason that is not obvious
+		// to somebody who has just deployed it and expected a console.
+		$('gate-why').innerHTML = 'Nobody has signed in yet. Use your <b>Immich administrator</b> '
+			+ 'account — the same one you administer the photo library with.';
+	}
+	$('gate-email').focus();
+}
+
+async function signIn(event) {
+	event.preventDefault();
+	$('gate-go').disabled = true;
+	$('gate-error').hidden = true;
+	try {
+		await api('/api/session', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				email: $('gate-email').value, password: $('gate-password').value,
+			}),
+		});
+		$('gate').hidden = true;
+		$('gate-password').value = '';
+		await boot();
+	} catch (err) {
+		$('gate-error').textContent = err.message;
+		$('gate-error').hidden = false;
+		$('gate-password').select();
+	} finally {
+		$('gate-go').disabled = false;
+	}
+}
+
+$('gate-form').addEventListener('submit', signIn);
+$('sign-out').addEventListener('click', async () => {
+	await fetch('/api/session', { method: 'DELETE' });
+	location.reload();
+});
+
+// ---- screens -------------------------------------------------------------
+
+async function showDevices() {
+	const data = await api('/api/devices');
+
+	// Nobody is going to reload the page while walking back from the television. Re-read while the
+	// tab is open, so a code that appears on a wall appears here too.
+	clearTimeout(state.devicesTimer);
+	state.devicesTimer = setTimeout(() => {
+		if (state.tab === 'devices' && !state.busy) showDevices().catch(() => {});
+	}, 4000);
+
+	const waiting = (data.pending || []).filter((p) => !p.approved).map((p) => `
+		<div class="screen-row waiting" data-pending="${escapeHTML(p.code)}">
+			<span class="code">${escapeHTML(p.code)}</span>
+			<div class="who">
+				<b>a screen is asking to be let in</b>
+				<span>${escapeHTML(p.suggested || 'unnamed')} · ${escapeHTML(shortAgent(p.agent))}</span>
+			</div>
+			<input type="text" data-pair-name placeholder="${escapeHTML(p.suggested || 'name it')}">
+			<button data-approve="${escapeHTML(p.code)}">Approve</button>
+		</div>`).join('');
+
+	const paired = (data.devices || []).map((d) => `
+		<div class="screen-row">
+			<div class="who">
+				<b>${escapeHTML(d.name)}</b>
+				<span>${d.width ? `${d.physical_width}×${d.physical_height} px · ` : ''}last seen
+					${escapeHTML(ago(d.last_seen))} · let in by ${escapeHTML(d.approved_by)}</span>
+			</div>
+			<button class="ghost" data-revoke="${escapeHTML(d.id)}"
+			        title="stops it playing on its next request">Revoke</button>
+		</div>`).join('');
+
+	$('panel').innerHTML = `
+		<div class="diag">
+			<span>a screen shows a code; approving it here is what lets it in</span>
+			<span>revoking one stops it playing on its very next request</span>
+		</div>
+		<div class="screens">
+			${waiting}
+			${paired || '<div class="notice">No screens yet. Start the app on a television, or '
+				+ 'open <code>/frame</code> in any browser, and its code will appear here.</div>'}
+			<div class="pair-manual">
+				<label><span style="display:block;font-size:12px;color:var(--ink-dim)">or type the
+					code from the screen</span>
+					<input type="text" id="pair-code" placeholder="ABCD-1234"></label>
+				<button id="pair-go">Approve</button>
+			</div>
+		</div>`;
+}
+
+// A user-agent string is a paragraph. All anybody needs here is which sort of thing it was.
+function shortAgent(agent) {
+	if (!agent) return 'unknown';
+	if (/chromatrope/i.test(agent)) return 'television app';
+	if (/android/i.test(agent)) return 'Android';
+	if (/mozilla|safari|chrome/i.test(agent)) return 'browser';
+	return agent.slice(0, 24);
+}
+
+function ago(iso) {
+	const seconds = (Date.now() - new Date(iso).getTime()) / 1000;
+	if (seconds < 90) return 'just now';
+	if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
+	if (seconds < 86400) return `${Math.round(seconds / 3600)} h ago`;
+	return new Date(iso).toLocaleDateString();
+}
+
+async function approve(code, name) {
+	try {
+		const device = await api('/api/devices/approve', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ code, name: name || '' }),
+		});
+		notice(`${device.name} is in. It will start playing within a few seconds.`);
+		await showDevices();
+	} catch (err) {
+		notice(err.message, true);
+	}
+}
+
+async function onDevicesClick(e) {
+	const approveCode = e.target.dataset.approve;
+	if (approveCode) {
+		const row = e.target.closest('[data-pending]');
+		return approve(approveCode, row.querySelector('[data-pair-name]').value.trim());
+	}
+	if (e.target.id === 'pair-go') {
+		return approve($('pair-code').value, '');
+	}
+	const revoke = e.target.dataset.revoke;
+	if (revoke) {
+		if (!confirm('Stop this screen playing? It will show a pairing code again.')) return;
+		try {
+			await api('/api/devices/' + encodeURIComponent(revoke), { method: 'DELETE' });
+			await showDevices();
+		} catch (err) {
+			notice(err.message, true);
+		}
+	}
+}
+
+async function boot() {
+	writeSettings(await api('/api/settings'));
+	writeFrame(await api('/api/frame'));
+	await loadStatus();
+	selectTab(localStorage.getItem('chromatrope-tab') || 'plan', false);
+	await render();
+}
+
 (async function start() {
 	try {
-		writeSettings(await api('/api/settings'));
-		writeFrame(await api('/api/frame'));
-		await loadStatus();
-		selectTab(localStorage.getItem('chromatrope-tab') || 'plan', false);
-		await render();
+		const who = await whoAmI();
+		if (!who) {
+			const res = await fetch('/api/session');
+			const body = await res.json().catch(() => ({}));
+			showGate(body.first_run);
+			return;
+		}
+		$('sign-out').title = `signed in as ${who.user}`;
+		await boot();
 	} catch (err) {
 		notice(err.message, true);
 	}

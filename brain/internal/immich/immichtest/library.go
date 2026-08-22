@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"chromatrope/brain/internal/immich"
@@ -39,6 +40,10 @@ type Library struct {
 	// once per plan" becomes a question with an answer.
 	Calls map[string]int
 
+	// Passwords is what Authenticate accepts, by email. An account absent from here has no
+	// password, which is how an OAuth-only account behaves on a real server.
+	Passwords map[string]string
+
 	closed bool
 }
 
@@ -55,6 +60,7 @@ func New() *Library {
 		Neighbours: map[string][]Near{},
 		Fail:       map[string]error{},
 		Calls:      map[string]int{},
+		Passwords:  map[string]string{},
 	}
 }
 
@@ -158,6 +164,27 @@ func (l *Library) Users(ctx context.Context) ([]immich.User, error) {
 		return nil, err
 	}
 	return l.Users_, nil
+}
+
+// Authenticate matches against Passwords, which a test fills in for the accounts it cares about.
+// An account with no entry has no password, which is exactly how an OAuth-only account behaves.
+func (l *Library) Authenticate(ctx context.Context, email, password string) (immich.User, error) {
+	if err := l.note("Authenticate"); err != nil {
+		return immich.User{}, err
+	}
+	for _, u := range l.Users_ {
+		if !strings.EqualFold(u.Email, email) {
+			continue
+		}
+		if want, ok := l.Passwords[u.Email]; !ok || want != password {
+			return immich.User{}, immich.ErrBadCredentials
+		}
+		if !u.Admin {
+			return immich.User{}, immich.ErrNotAdmin
+		}
+		return u, nil
+	}
+	return immich.User{}, immich.ErrBadCredentials
 }
 
 func (l *Library) ResolveViewers(ctx context.Context, refs []string) ([]immich.User, error) {

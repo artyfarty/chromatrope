@@ -90,6 +90,33 @@ button:disabled { opacity: .5; cursor: default; }
 .diag b { color: var(--ink); }
 .diag .warn { color: var(--event); }
 
+/* The door. Over everything, because there is nothing behind it to look at yet. */
+.gate { position: fixed; inset: 0; z-index: 200; display: flex;
+        align-items: center; justify-content: center; background: var(--bg); }
+.gate-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+             padding: 28px 30px 26px; width: 340px; box-shadow: 0 24px 60px rgba(0, 0, 0, .5); }
+.gate-card h1 { margin: 0 0 4px; font-size: 22px; }
+.gate-why { color: var(--ink-dim); font-size: 13px; margin: 0 0 18px; line-height: 1.5; }
+.gate-card label { display: block; margin-bottom: 12px; }
+.gate-card label span { display: block; font-size: 12px; color: var(--ink-dim); margin-bottom: 4px; }
+.gate-card input { width: 100%; box-sizing: border-box; }
+.gate-card button { width: 100%; margin-top: 6px; }
+.gate-error { color: var(--event); font-size: 13px; margin: 2px 0 10px; line-height: 1.4; }
+
+/* Screens: what has been let in, and what is asking to be. */
+.screens { display: flex; flex-direction: column; gap: 10px; max-width: 900px; }
+.screen-row { border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+              padding: 12px 14px; display: flex; gap: 14px; align-items: center; }
+.screen-row.waiting { border-color: var(--accent); border-style: dashed; }
+.screen-row .who { flex: 1; min-width: 0; }
+.screen-row .who b { display: block; font-size: 15px; }
+.screen-row .who span { font-size: 12px; color: var(--ink-dim); }
+.screen-row .code { font-family: ui-monospace, monospace; font-size: 22px; letter-spacing: .12em;
+                    color: var(--accent); }
+.screen-row input[type=text] { width: 150px; }
+.pair-manual { display: flex; gap: 8px; align-items: end; margin-top: 4px; }
+.pair-manual label { margin: 0; }
+
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .card .frame { overflow: hidden; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;

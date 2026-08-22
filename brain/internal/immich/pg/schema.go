@@ -33,6 +33,14 @@ var requiredSchema = map[string][]string{
 	},
 	"person":       {"id", "name", "thumbnailPath", "isHidden"},
 	"smart_search": {"assetId", "embedding"},
+	// Accounts. Not only for pointing the frame at somebody's library — this is also who may
+	// administer the brain, since the server whose photographs these are already knows.
+	//
+	// `password` is deliberately absent from this list. A missing column here stops the brain from
+	// starting at all, and a photo frame that will not play because a login feature cannot check a
+	// password would be the tail wagging the dog; that one is reported at the point somebody tries
+	// to sign in, where it is a sentence rather than a mystery.
+	"user": {"id", "name", "email", "isAdmin", "deletedAt"},
 }
 
 // SchemaMismatch reports every difference between what the brain needs and what the database has.

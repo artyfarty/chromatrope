@@ -9,6 +9,31 @@
 <link rel="stylesheet" href="/console.css">
 </head>
 <body>
+<!--
+	The door.
+
+	Shown over everything until somebody proves they administer the Immich server this brain reads.
+	There are no accounts here: the server whose photographs these are already knows who is allowed,
+	and a photo frame that grows its own passwords is a second thing to forget and a second place to
+	revoke somebody from.
+-->
+<div class="gate" id="gate" hidden>
+	<form class="gate-card" id="gate-form">
+		<h1>chroma<span>trope</span></h1>
+		<p class="gate-why" id="gate-why">Sign in with your <b>Immich administrator</b> account.</p>
+		<label>
+			<span>Email</span>
+			<input type="email" id="gate-email" autocomplete="username" required autofocus>
+		</label>
+		<label>
+			<span>Password</span>
+			<input type="password" id="gate-password" autocomplete="current-password" required>
+		</label>
+		<div class="gate-error" id="gate-error" hidden></div>
+		<button type="submit" id="gate-go">Sign in</button>
+	</form>
+</div>
+
 <header>
 	<h1>chroma<span>trope</span></h1>
 	<div class="status" id="status">connecting…</div>
@@ -17,6 +42,7 @@
 		<button id="frame-start">▶ Frame preview</button>
 		<button class="ghost" id="refresh">Reload library</button>
 		<button class="ghost" id="forget">Forget history</button>
+		<button class="ghost" id="sign-out" title="">Sign out</button>
 		<button id="save" class="clean">Save</button>
 	</div>
 </header>
@@ -30,6 +56,7 @@
 			<button data-tab="buckets">Weights</button>
 			<button data-tab="faces">Faces</button>
 			<button data-tab="verdicts">Kept &amp; binned</button>
+			<button data-tab="devices">Screens</button>
 			<button data-tab="settings">Settings</button>
 		</div>
 		<div id="notices"></div>
@@ -271,6 +298,7 @@
 	<div class="menu" id="frame-menu"></div>
 	<div class="faces" id="frame-faces"></div>
 	<div class="strip" id="frame-strip"></div>
+	<div class="pair" id="frame-pair"></div>
 	<div class="keys" id="frame-keys">
 		<span><b>↑↓</b> widget</span>
 		<span><b>←→</b> <span data-arrows>adjust</span></span>

@@ -3,4 +3,8 @@
 	<string name="app_name">chromatrope</string>
 	<string name="dream_name">chromatrope photo frame</string>
 	<string name="setup_hint">Not configured yet.\n\nadb shell am start -n %1$s/io.chromatrope.tv.FrameActivity -e url http://your-brain:8477</string>
+	<string name="pair_what">This screen is not paired yet</string>
+	<string name="pair_how">Open %1$s in a browser, sign in as an Immich administrator, and approve this code under Screens.</string>
+	<string name="pair_asking">Asking to be paired…</string>
+	<string name="pair_unreachable">Waiting for the brain…</string>
 </resources>

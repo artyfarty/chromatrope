@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.FrameLayout
 import io.chromatrope.tv.Config
 import io.chromatrope.tv.FrameSurface
+import io.chromatrope.tv.R
 
 /**
  * The fallback renderer: the scene drawn by this application rather than by a WebView.
@@ -34,13 +35,14 @@ class NativeSurface(
 ) : FrameLayout(context), FrameSurface {
 
     private val main = Handler(Looper.getMainLooper())
-    private val images = Images(context)
-    private val brain = Brain(context, Config.baseUrl(context), Config.deviceName(context))
+    private val images = Images(context, { Config.token(context) })
+    private val brain = Brain(context, Config.baseUrl(context), { Config.token(context) })
 
     // Two of everything, so one photograph can fade into the next.
     private val layers = listOf(SlotView(context, images), SlotView(context, images))
     private val overlay = Overlay(context)
     private val menu = Menu(context)
+    private val pairing = Pairing(context)
 
     private var slots: List<Slot> = emptyList()
     private var index = -1
@@ -81,6 +83,7 @@ class NativeSurface(
         }
         addView(overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(menu, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(pairing, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -98,7 +101,14 @@ class NativeSurface(
 
     private fun load() {
         main.removeCallbacks(retry)
-        brain.plan(width, height, BATCH) { plan ->
+        brain.plan(width, height, BATCH) { reply ->
+            if (reply.refused) {
+                // Not paired, or thrown out. A television is not somewhere anybody can type a
+                // token, so it asks for a code and puts it on the wall.
+                askToBePaired()
+                return@plan
+            }
+            val plan = reply.value
             if (plan == null) {
                 // The brain is on a server that gets rebooted, and there was nothing on disk to
                 // fall back to either. Try again rather than paint an error on a wall.
@@ -106,11 +116,56 @@ class NativeSurface(
                 main.postDelayed(retry, 15_000)
                 return@plan
             }
+            pairing.hide()
             apply(plan.frame)
             slots = plan.slots
             index = -1
             next(1)
         }
+    }
+
+    // ---- being let in ------------------------------------------------------
+
+    private fun askToBePaired() {
+        main.removeCallbacks(advance)
+        for (l in layers) {
+            l.release()
+            l.alpha = 0f
+        }
+        overlay.show(null)
+        pairing.waiting(context.getString(R.string.pair_asking))
+
+        brain.requestPairing(Config.deviceName(context)) { asked ->
+            if (asked == null) {
+                pairing.waiting(context.getString(R.string.pair_unreachable))
+                main.postDelayed(retry, 15_000)
+                return@requestPairing
+            }
+            pairing.show(asked.code, Config.baseUrl(context), width, height)
+            pollPairing(asked, System.currentTimeMillis() + asked.lifeMs)
+        }
+    }
+
+    private fun pollPairing(asked: Brain.Request, until: Long) {
+        main.postDelayed({
+            if (!running) return@postDelayed
+            if (System.currentTimeMillis() > until) {
+                // The code went stale sitting on a wall nobody walked past. Ask for another.
+                askToBePaired()
+                return@postDelayed
+            }
+            brain.collectPairing(asked.deviceCode) { reply ->
+                when {
+                    reply.refused -> askToBePaired()
+                    reply.value != null -> {
+                        Config.setToken(context, reply.value)
+                        pairing.hide()
+                        load()
+                    }
+                    else -> pollPairing(asked, until)
+                }
+            }
+        }, asked.intervalMs)
     }
 
     private fun apply(f: FrameSettings) {

@@ -119,7 +119,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open state database: %w", err)
 	}
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + accessSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("prepare state database: %w", err)
 	}

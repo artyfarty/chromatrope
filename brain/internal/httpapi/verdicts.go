@@ -20,7 +20,6 @@ func (s *Server) setVerdict(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		AssetID string `json:"asset_id"`
 		Verdict string `json:"verdict"`
-		Device  string `json:"device"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -36,11 +35,9 @@ func (s *Server) setVerdict(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("verdict must be like, dislike or none"))
 		return
 	}
-	if body.Device == "" {
-		body.Device = "unknown"
-	}
-
-	if err := s.hist.SetVerdict(r.Context(), body.AssetID, body.Verdict, body.Device, time.Now()); err != nil {
+	// Which screen said it, from its token: "who threw this out" is worth being able to answer,
+	// and it is not worth taking the asker's word for.
+	if err := s.hist.SetVerdict(r.Context(), body.AssetID, body.Verdict, deviceName(r), time.Now()); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}

@@ -37,6 +37,9 @@ type Server struct {
 
 	screensMu sync.Mutex
 	screens   map[string]screen
+
+	// Slows down whoever is working through passwords. See access.go.
+	attempts *throttle
 }
 
 // screen is what a player says about itself when it asks for slots.
@@ -53,6 +56,12 @@ type screen struct {
 	Seen   time.Time `json:"seen"`
 }
 
+// noteScreen records what a screen says it has to draw on.
+//
+// The device is the one its token names rather than one it asked to be called. A screen that can
+// choose its own name can choose to be a different screen, and the name is what shared playback
+// history is keyed on — so the answer to "which television is this" comes from the credential an
+// administrator issued, not from a query parameter.
 func (s *Server) noteScreen(device string, r *http.Request) {
 	q := r.URL.Query()
 	width, _ := strconv.Atoi(q.Get("vw"))
@@ -79,7 +88,10 @@ func (s *Server) noteScreen(device string, r *http.Request) {
 
 // New builds the server.
 func New(planner *playlist.Planner, src immich.Source, hist *store.Store, server *media.Server, cfg *config.Config) *Server {
-	return &Server{planner: planner, src: src, hist: hist, media: server, cfg: cfg, events_: newBroker()}
+	return &Server{
+		planner: planner, src: src, hist: hist, media: server, cfg: cfg,
+		events_: newBroker(), attempts: newThrottle(),
+	}
 }
 
 // WithHomeAssistant attaches the entity watcher and starts it following whatever the overlay
@@ -115,54 +127,74 @@ func (s *Server) PublishWidgets() {
 }
 
 // Handler returns the routed handler.
+//
+// Every route is classified. There is no default: a route added without a class does not compile,
+// because "I forgot to think about who may call this" is the way an authorisation model rots.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /api/status", s.status)
-	mux.HandleFunc("GET /api/users", s.users)
-	mux.HandleFunc("GET /api/buckets", s.buckets)
-	mux.HandleFunc("GET /api/albums", s.albums)
-	mux.HandleFunc("GET /api/settings", s.getSettings)
-	mux.HandleFunc("PUT /api/settings", s.putSettings)
-	mux.HandleFunc("GET /api/frame", s.getFrame)
-	mux.HandleFunc("PUT /api/frame", s.putFrame)
-	mux.HandleFunc("POST /api/refresh", s.refresh)
-	mux.HandleFunc("POST /api/history/prune", s.pruneHistory)
-	mux.HandleFunc("GET /api/events", s.events)
+	// Open. A document is not a permission — the console and the player are static files that
+	// contain nothing, and everything they then ask for is checked.
+	open := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.guard(classOpen, h)) }
+	// A paired screen, or an administrator previewing one.
+	frame := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.guard(classFrame, h)) }
+	// Somebody who proved they administer the Immich server this brain reads.
+	admin := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.guard(classAdmin, h)) }
 
-	mux.HandleFunc("GET /api/widgets", s.widgets)
-	mux.HandleFunc("POST /api/widgets/command", s.widgetCommand)
-	mux.HandleFunc("GET /api/hass", s.getHASS)
-	mux.HandleFunc("PUT /api/hass", s.putHASS)
-	mux.HandleFunc("GET /api/hass/entities", s.hassEntities)
+	open("GET /api/session", s.session)
+	open("POST /api/session", s.signIn)
+	open("DELETE /api/session", s.signOut)
+	open("POST /api/pair/start", s.pairStart)
+	open("POST /api/pair/poll", s.pairPoll)
 
-	mux.HandleFunc("POST /api/verdict", s.setVerdict)
-	mux.HandleFunc("GET /api/verdicts", s.verdicts)
-	mux.HandleFunc("GET /api/immich", s.getImmichLink)
-	mux.HandleFunc("PUT /api/immich", s.putImmichLink)
-	mux.HandleFunc("GET /api/strip", s.strip)
+	admin("GET /api/status", s.status)
+	admin("GET /api/users", s.users)
+	admin("GET /api/buckets", s.buckets)
+	admin("GET /api/albums", s.albums)
+	admin("GET /api/settings", s.getSettings)
+	admin("PUT /api/settings", s.putSettings)
+	admin("PUT /api/frame", s.putFrame)
+	admin("POST /api/refresh", s.refresh)
+	admin("POST /api/history/prune", s.pruneHistory)
+	admin("GET /api/hass", s.getHASS)
+	admin("PUT /api/hass", s.putHASS)
+	admin("GET /api/hass/entities", s.hassEntities)
+	admin("GET /api/verdicts", s.verdicts)
+	admin("GET /api/immich", s.getImmichLink)
+	admin("PUT /api/immich", s.putImmichLink)
+	admin("GET /api/devices", s.devices)
+	admin("POST /api/devices/approve", s.approvePairing)
+	admin("POST /api/devices/{id}/name", s.renameDevice)
+	admin("DELETE /api/devices/{id}", s.revokeDevice)
+	// The preview. It draws from the whole library, which is why it is not something a screen in a
+	// spare room may ask for.
+	admin("GET /api/plan", s.plan(false))
 
-	// /api/plan previews without recording; /api/next is what a frame consumes. Keeping them
-	// separate is what stops the admin UI's constant re-planning from poisoning playback history.
-	mux.HandleFunc("GET /api/plan", s.plan(false))
-	mux.HandleFunc("GET /api/next", s.plan(true))
-	mux.HandleFunc("POST /api/shown", s.shown)
-
-	mux.HandleFunc("GET /api/people", s.people)
-	mux.HandleFunc("POST /api/people/weight", s.setFaceWeight)
-
-	mux.HandleFunc("GET /media/person/{id}", s.servePersonFace)
-	mux.HandleFunc("GET /media/{id}", s.serveMedia)
+	// What a screen does. Reading how to draw, saying what it drew, and acting on the widgets
+	// somebody deliberately put on a frame — which is still bounded by that allowlist, because a
+	// paired screen is a screen, not an administrator.
+	frame("GET /api/frame", s.getFrame)
+	frame("GET /api/next", s.plan(true))
+	frame("POST /api/shown", s.shown)
+	frame("POST /api/verdict", s.setVerdict)
+	frame("GET /api/strip", s.strip)
+	frame("GET /api/events", s.events)
+	frame("GET /api/widgets", s.widgets)
+	frame("POST /api/widgets/command", s.widgetCommand)
+	frame("GET /api/people", s.people)
+	frame("POST /api/people/weight", s.setFaceWeight)
+	frame("GET /media/person/{id}", s.servePersonFace)
+	frame("GET /media/{id}", s.serveMedia)
 
 	// The player, standing alone — its own document, not the console with the console hidden. A
 	// television used to load the admin UI and script it away, which put a second of sliders on the
 	// wall at every start and left the settings one stray navigation from a remote on the sofa.
 	static := assets()
-	mux.HandleFunc("GET /frame", func(w http.ResponseWriter, r *http.Request) {
+	open("GET /frame", func(w http.ResponseWriter, r *http.Request) {
 		r.URL.Path = "/frame.html"
 		static.ServeHTTP(w, r)
 	})
-	mux.Handle("GET /", static)
+	mux.Handle("GET /", s.guard(classOpen, static.ServeHTTP))
 
 	return logging(mux)
 }
@@ -406,12 +438,17 @@ func (s *Server) plan(playing bool) http.HandlerFunc {
 		}
 		seed, _ := strconv.ParseUint(r.URL.Query().Get("seed"), 10, 64)
 
-		device := r.URL.Query().Get("device")
-		if device == "" && playing {
-			fail(w, http.StatusBadRequest, errors.New("device is required when requesting slots to play"))
-			return
-		}
+		// Which screen this is comes from its token. It used to be a query parameter, which meant
+		// a frame could claim to be any screen in the house and read its history.
+		device := ""
 		if playing {
+			who := callerOf(r)
+			if who.device == nil {
+				fail(w, http.StatusUnauthorized,
+					errors.New("only a paired screen can ask for slots to play"))
+				return
+			}
+			device = who.device.Name
 			s.noteScreen(device, r)
 		}
 
@@ -440,7 +477,6 @@ func (s *Server) plan(playing bool) http.HandlerFunc {
 // can skip a slot, and history that records intent drifts away from what anyone saw.
 func (s *Server) shown(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Device  string `json:"device"`
 		AssetID string `json:"asset_id"`
 		Source  string `json:"source"`
 	}
@@ -448,11 +484,15 @@ func (s *Server) shown(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if body.Device == "" || body.AssetID == "" {
-		fail(w, http.StatusBadRequest, errors.New("device and asset_id are required"))
+	if body.AssetID == "" {
+		fail(w, http.StatusBadRequest, errors.New("asset_id is required"))
 		return
 	}
-	if err := s.hist.Record(r.Context(), body.Device, body.AssetID, body.Source, time.Now()); err != nil {
+	// Whose history this is, from the token rather than from the message. History is shared across
+	// the house, so a screen writing into another screen's is a screen deciding what the rest of
+	// the house has already seen.
+	device := deviceName(r)
+	if err := s.hist.Record(r.Context(), device, body.AssetID, body.Source, time.Now()); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -471,6 +511,15 @@ func (s *Server) serveMedia(w http.ResponseWriter, r *http.Request) {
 }
 
 // helpers
+
+// deviceName is which screen is asking, for the things that record who did something. An
+// administrator previewing in a browser is not a screen, and says so.
+func deviceName(r *http.Request) string {
+	if who := callerOf(r); who.device != nil {
+		return who.device.Name
+	}
+	return "console"
+}
 
 func ok(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

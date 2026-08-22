@@ -46,14 +46,18 @@ function viewportParams() {
 async function frameStart() {
 	// A real screen asks for slots to play and reports them; the console only previews, so its
 	// browsing never lands in playback history.
-	const path = kiosk
-		? `/api/next?n=40&device=${encodeURIComponent(deviceName())}${viewportParams()}`
-		: '/api/plan?n=40';
+	//
+	// Which screen this is no longer travels in the URL: it is whichever screen the brain issued
+	// this frame's token to, which is the only version of that answer nobody can simply assert.
+	const path = kiosk ? `/api/next?n=40${viewportParams()}` : '/api/plan?n=40';
 
 	let plan;
 	try {
 		plan = await api(path);
 	} catch (err) {
+		// Not paired yet, or thrown out. Either way there is one thing to do about it, and a
+		// television is not somewhere anybody can type a token.
+		if (kiosk && err.status === 401) return pairUp();
 		// The brain lives on a server that gets rebooted. A frame holding forty photographs should
 		// keep showing them and try again later, not put an error on the wall.
 		if (frame.slots.length) {
@@ -108,16 +112,14 @@ function reportShown(slot) {
 	api('/api/shown', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ device: deviceName(), asset_id: slot.asset_id, source: slot.source }),
+		body: JSON.stringify({ asset_id: slot.asset_id, source: slot.source }),
 	}).catch(() => {});
 	// A pair is two photographs on the wall, and both of them have been seen.
 	if (slot.companion) {
 		api('/api/shown', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				device: deviceName(), asset_id: slot.companion.asset_id, source: slot.source,
-			}),
+			body: JSON.stringify({ asset_id: slot.companion.asset_id, source: slot.source }),
 		}).catch(() => {});
 	}
 }
@@ -141,17 +143,70 @@ function reloadPlayer(version) {
 	location.replace(url.toString());
 }
 
-// A device needs a stable name so history can tell two screens apart. Ask the URL first, so one
-// television can be told what it is; fall back to something that at least survives a reload.
-function deviceName() {
-	const named = new URLSearchParams(location.search).get('device');
-	if (named) return named;
-	let id = localStorage.getItem('chromatrope-device');
-	if (!id) {
-		id = 'screen-' + Math.random().toString(36).slice(2, 8);
-		localStorage.setItem('chromatrope-device', id);
+// What this screen would like to be called. Only a suggestion: an administrator names it when they
+// let it in, because the name is what shared playback history is keyed on and a screen that can
+// choose its own can choose to be another one.
+function suggestedName() {
+	return new URLSearchParams(location.search).get('device') || '';
+}
+
+// ---- being let in --------------------------------------------------------
+//
+// A screen cannot let itself in and a television cannot be typed into, so it asks, shows a short
+// code, and somebody who is already trusted matches that code in the console. The same shape every
+// television app uses to sign into a streaming service, for the same reason.
+
+async function pairUp() {
+	clearTimeout(frame.timer);
+	frame.on = false;
+
+	let asked;
+	try {
+		asked = await api('/api/pair/start', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name: suggestedName() }),
+		});
+	} catch {
+		// The brain is on a server that gets rebooted. Nothing to do on a wall but wait.
+		return void setTimeout(() => frameStart().catch(() => {}), 15000);
 	}
-	return id;
+
+	showPairingCode(asked.code);
+
+	const until = Date.now() + asked.expires_in * 1000;
+	const poll = async () => {
+		if (Date.now() > until) return pairUp(); // the code went stale; ask for another
+		let answer;
+		try {
+			answer = await api('/api/pair/poll', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ device_code: asked.device_code }),
+			});
+		} catch {
+			return pairUp();
+		}
+		if (answer.status !== 'approved') {
+			return void setTimeout(poll, asked.interval * 1000);
+		}
+		// The token arrived as a cookie; there is nothing to keep here. Start playing.
+		$('frame-pair').classList.remove('on');
+		frameStart().catch(() => setTimeout(() => frameStart().catch(() => {}), 15000));
+	};
+	setTimeout(poll, asked.interval * 1000);
+}
+
+function showPairingCode(code) {
+	$('frame').classList.add('on');
+	$('frame-pair').innerHTML = `
+		<div class="pair-card">
+			<div class="pair-what">This screen is not paired yet</div>
+			<div class="pair-code">${escapeHTML(code)}</div>
+			<div class="pair-how">Open <b>chromatrope</b> in a browser, sign in as an Immich
+				administrator, and approve this code under <b>Screens</b>.</div>
+		</div>`;
+	$('frame-pair').classList.add('on');
 }
 
 // Named, because the host application calls it: a television's directional pad arrives as key
@@ -1175,7 +1230,7 @@ function chooseMenu() {
 	api('/api/verdict', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ asset_id: slot.asset_id, verdict, device: deviceName() }),
+		body: JSON.stringify({ asset_id: slot.asset_id, verdict }),
 	}).catch((err) => console.warn('verdict failed', err));
 
 	closeMenu();

@@ -10,6 +10,7 @@ package pg
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/bcrypt"
 
 	"chromatrope/brain/internal/config"
 	"chromatrope/brain/internal/immich"
@@ -84,6 +86,58 @@ func (s *Store) Users(ctx context.Context) ([]immich.User, error) {
 	}
 	return users, rows.Err()
 }
+
+// Authenticate checks an account's own password against Immich's.
+//
+// Immich stores a bcrypt hash, so this is a read of one column and a comparison — the same
+// read-only connection everything else uses, and nothing is written or kept. The hash leaves this
+// function on the stack and nowhere else.
+//
+// OAuth-only accounts have no password at all and cannot sign in here. That is the honest answer:
+// this is a password check, and there is nothing to check.
+func (s *Store) Authenticate(ctx context.Context, email, password string) (immich.User, error) {
+	var u immich.User
+	var hash string
+	err := s.pool.QueryRow(ctx, `
+		SELECT id::text, COALESCE(name, ''), email, "isAdmin", COALESCE(password, '')
+		FROM "user"
+		WHERE lower(email) = lower($1) AND "deletedAt" IS NULL`,
+		strings.TrimSpace(email),
+	).Scan(&u.ID, &u.Name, &u.Email, &u.Admin, &hash)
+
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// Still pay for a comparison, so that "no such account" and "wrong password" take the same
+		// time. Otherwise this endpoint answers a question nobody asked it: whether an address has
+		// an account here.
+		bcrypt.CompareHashAndPassword([]byte(decoyHash), []byte(password))
+		return immich.User{}, immich.ErrBadCredentials
+	case err != nil:
+		return immich.User{}, fmt.Errorf("look up account: %w", err)
+	}
+
+	if hash == "" {
+		bcrypt.CompareHashAndPassword([]byte(decoyHash), []byte(password))
+		return immich.User{}, immich.ErrBadCredentials
+	}
+	if !strings.HasPrefix(hash, "$2") {
+		// Immich has always hashed with bcrypt. If that ever changes this is where it will be
+		// noticed, and saying so beats reporting a wrong password to somebody typing the right one.
+		return immich.User{}, fmt.Errorf(
+			"this Immich stores passwords in a format the brain cannot check (not bcrypt)")
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
+		return immich.User{}, immich.ErrBadCredentials
+	}
+	if !u.Admin {
+		return immich.User{}, immich.ErrNotAdmin
+	}
+	return u, nil
+}
+
+// A valid bcrypt hash of something nobody will type, so that a failed lookup costs the same as a
+// failed password.
+const decoyHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 
 // ResolveViewers matches configured references against the server's accounts.
 //

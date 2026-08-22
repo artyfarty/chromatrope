@@ -21,7 +21,11 @@ import (
 )
 
 // A brain with a small library behind it, wired exactly as the binary wires it.
-func brain(t *testing.T) (http.Handler, *immichtest.Library, *store.Store) {
+//
+// The handler it returns carries a signed-in administrator, because that is what most of these
+// tests are about and repeating the login in every one of them would say nothing. Where the
+// question *is* who is asking, [harness.anon] and [harness.screen] answer it.
+func brain(t *testing.T) (*harness, *immichtest.Library, *store.Store) {
 	t.Helper()
 
 	start := time.Date(2024, 2, 1, 10, 0, 0, 0, time.UTC)
@@ -31,6 +35,12 @@ func brain(t *testing.T) (http.Handler, *immichtest.Library, *store.Store) {
 	lib.Face("trip-1", "alice", "Alice")
 	lib.Face("trip-2", "alice", "Alice")
 	lib.Face("years-3", "wolf", "Wolf")
+	lib.Users_ = []immich.User{
+		{ID: "u-admin", Name: "The Admin", Email: "admin@example.invalid", Admin: true},
+		{ID: "u-plain", Name: "Somebody", Email: "somebody@example.invalid"},
+	}
+	lib.Passwords["admin@example.invalid"] = "correct horse"
+	lib.Passwords["somebody@example.invalid"] = "also correct"
 
 	hist, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
@@ -48,7 +58,57 @@ func brain(t *testing.T) (http.Handler, *immichtest.Library, *store.Store) {
 		t.Fatalf("new planner: %v", err)
 	}
 	srv := New(planner, lib, hist, media.New(lib, cfg.Immich), &cfg)
-	return srv.Handler(), lib, hist
+	h := &harness{t: t, raw: srv.Handler(), hist: hist}
+	h.cookie = &http.Cookie{Name: sessionCookie, Value: h.adminToken()}
+	return h, lib, hist
+}
+
+// harness serves requests as somebody. Itself, that somebody is an administrator.
+type harness struct {
+	t      *testing.T
+	raw    http.Handler
+	hist   *store.Store
+	cookie *http.Cookie
+}
+
+func (h *harness) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.cookie != nil {
+		r.AddCookie(h.cookie)
+	}
+	h.raw.ServeHTTP(w, r)
+}
+
+// anon is the brain as somebody who has not signed in and holds no screen's token.
+func (h *harness) anon() http.Handler { return h.raw }
+
+// screen is the brain as a paired television, which is a different and much smaller thing.
+func (h *harness) screen(name string) *harness {
+	h.t.Helper()
+	code, deviceCode, err := h.hist.StartPairing(context.Background(), name, "test", time.Now())
+	if err != nil {
+		h.t.Fatalf("start pairing: %v", err)
+	}
+	if _, err := h.hist.ApprovePairing(
+		context.Background(), code, name, "admin@example.invalid", time.Now()); err != nil {
+		h.t.Fatalf("approve pairing: %v", err)
+	}
+	token, _, err := h.hist.CollectPairing(context.Background(), deviceCode, time.Now())
+	if err != nil {
+		h.t.Fatalf("collect pairing: %v", err)
+	}
+	return &harness{t: h.t, raw: h.raw, hist: h.hist,
+		cookie: &http.Cookie{Name: deviceCookie, Value: token}}
+}
+
+func (h *harness) adminToken() string {
+	h.t.Helper()
+	token, err := h.hist.StartSession(context.Background(), store.Session{
+		UserID: "u-admin", Email: "admin@example.invalid", Name: "The Admin",
+	}, time.Now())
+	if err != nil {
+		h.t.Fatalf("start session: %v", err)
+	}
+	return token
 }
 
 func do(t *testing.T, h http.Handler, method, path string, body any) *httptest.ResponseRecorder {
@@ -169,20 +229,25 @@ func TestFacesArriveAsFractions(t *testing.T) {
 	}
 }
 
-// A batch a television intends to play must say which television, so the plan can be made against
-// the viewport that screen reports.
-func TestNextRequiresADevice(t *testing.T) {
+// A batch a television intends to play must say which television, and it says so by holding that
+// television's token — not by naming one. An administrator in a browser is not a screen, however
+// much of everything else they may do.
+func TestOnlyAPairedScreenCanAskForSlotsToPlay(t *testing.T) {
 	h, _, _ := brain(t)
 
-	if rec := do(t, h, "GET", "/api/next?n=2", nil); rec.Code != http.StatusBadRequest {
-		t.Errorf("/api/next without a device returned %d", rec.Code)
+	if rec := do(t, h.anon(), "GET", "/api/next?n=2", nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("/api/next unpaired returned %d", rec.Code)
 	}
-	if rec := do(t, h, "GET", "/api/next?n=2&device=tv", nil); rec.Code != http.StatusOK {
-		t.Errorf("/api/next with a device returned %d: %s", rec.Code, rec.Body.String())
+	// Naming a screen is not being one, which is the entire reason the name comes from the token.
+	if rec := do(t, h, "GET", "/api/next?n=2&device=tv", nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("/api/next as an administrator claiming to be a screen returned %d", rec.Code)
 	}
-	// The console previews without one, which is what keeps browsing out of playback history.
+	if rec := do(t, h.screen("tv"), "GET", "/api/next?n=2", nil); rec.Code != http.StatusOK {
+		t.Errorf("/api/next as a paired screen returned %d: %s", rec.Code, rec.Body.String())
+	}
+	// The console previews instead, which is what keeps browsing out of playback history.
 	if rec := do(t, h, "GET", "/api/plan?n=2", nil); rec.Code != http.StatusOK {
-		t.Errorf("/api/plan without a device returned %d", rec.Code)
+		t.Errorf("/api/plan as an administrator returned %d", rec.Code)
 	}
 }
 
@@ -191,8 +256,9 @@ func TestOnlyShownWritesHistory(t *testing.T) {
 	h, _, hist := brain(t)
 	ctx := context.Background()
 
+	tv := h.screen("tv")
 	do(t, h, "GET", "/api/plan?n=20", nil)
-	do(t, h, "GET", "/api/next?n=20&device=tv", nil)
+	do(t, tv, "GET", "/api/next?n=20", nil)
 
 	st, err := hist.Stats(ctx)
 	if err != nil {
@@ -202,8 +268,8 @@ func TestOnlyShownWritesHistory(t *testing.T) {
 		t.Fatalf("handing over two batches wrote %d plays", st.Records)
 	}
 
-	rec := do(t, h, "POST", "/api/shown", map[string]string{
-		"device": "tv", "asset_id": "trip-4", "source": "A weekend away",
+	rec := do(t, tv, "POST", "/api/shown", map[string]string{
+		"asset_id": "trip-4", "source": "A weekend away",
 	})
 	if rec.Code != http.StatusOK && rec.Code != http.StatusNoContent {
 		t.Fatalf("reporting a photograph returned %d: %s", rec.Code, rec.Body.String())
@@ -218,7 +284,7 @@ func TestOnlyShownWritesHistory(t *testing.T) {
 func TestAScreenReportsItsViewport(t *testing.T) {
 	h, _, _ := brain(t)
 
-	do(t, h, "GET", "/api/next?n=1&device=living-room&vw=960&vh=540&dpr=2", nil)
+	do(t, h.screen("living-room"), "GET", "/api/next?n=1&vw=960&vh=540&dpr=2", nil)
 
 	status := decode[struct {
 		Screens []struct {

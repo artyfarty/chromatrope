@@ -25,7 +25,12 @@ import java.util.concurrent.Executors
  * screen size would be panned through as a magnified blur. The caller knows how large the
  * photograph is about to be drawn; this only has to not throw away the pixels for it.
  */
-class Images(context: Context, private val limitBytes: Long = 192L * 1024 * 1024) {
+class Images(
+    context: Context,
+    /** The screen's own credential. Photographs are behind it like everything else. */
+    private val token: () -> String? = { null },
+    private val limitBytes: Long = 192L * 1024 * 1024,
+) {
 
     private val dir = File(context.cacheDir, "media").apply { mkdirs() }
     private val main = Handler(Looper.getMainLooper())
@@ -155,6 +160,7 @@ class Images(context: Context, private val limitBytes: Long = 192L * 1024 * 1024
         try {
             connection.connectTimeout = 6_000
             connection.readTimeout = 20_000
+            token()?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
             connection.inputStream.use { input ->
                 partial.outputStream().use { output -> input.copyTo(output, 32 * 1024) }

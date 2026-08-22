@@ -299,6 +299,22 @@
 		text-shadow: 0 2px 12px rgba(0, 0, 0, .9);
 	}
 
+	/* A screen that has not been let in yet.
+	   Everything a person needs while standing in front of a television with a remote in their hand
+	   and no keyboard: the code, and where to take it. */
+	#frame .pair { position: absolute; inset: 0; display: none; background: #0d0c12;
+	               align-items: center; justify-content: center; }
+	#frame .pair.on { display: flex; }
+	#frame .pair-card { text-align: center; max-width: 60vw; }
+	#frame .pair-what { font-size: 2.2vh; opacity: .6; letter-spacing: .04em; }
+	/* Read across a room, in a font where a zero could not be an O even if the alphabet allowed
+	   one. Wide tracking because the code is read a character at a time, not as a word. */
+	#frame .pair-code { font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	                    font-size: 11vh; font-weight: 600; letter-spacing: .12em;
+	                    margin: 2.5vh 0 3vh; color: var(--accent, #d7a25f); }
+	#frame .pair-how { font-size: 2.4vh; line-height: 1.5; opacity: .85; }
+	#frame .pair-how b { font-weight: 600; }
+
 	/* Choosing a face is looking, not matching names to faces: each person is ringed where they
 	   actually are in the photograph. */
 	#frame .faces { position: absolute; inset: 0; display: none; }

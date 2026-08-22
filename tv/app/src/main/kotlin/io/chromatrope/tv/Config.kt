@@ -17,6 +17,7 @@ object Config {
     private const val KEY_DEVICE = "device"
     private const val KEY_PINNED_ENGINE = "engine_pinned"
     private const val KEY_LAST_ENGINE = "engine_last"
+    private const val KEY_TOKEN = "device_token"
 
     /** The renderers this client can be. See docs/adr/0001-rendering-engine.md. */
     const val ENGINE_WEB = "web"
@@ -80,6 +81,21 @@ object Config {
     fun rememberEngine(context: Context, name: String) {
         if (name != ENGINE_WEB && name != ENGINE_NATIVE) return
         prefs(context).edit().putString(KEY_LAST_ENGINE, name).apply()
+    }
+
+    /**
+     * What this screen was let in with, or null while it has not been.
+     *
+     * The one credential a television holds, and it is not anybody else's: the brain issued it to
+     * this screen, an administrator approved it, and revoking it stops this screen and nothing
+     * else. Immich, Home Assistant and Grafana credentials still live in the brain alone, which is
+     * the property that lets a screen in a living room be treated as untrusted.
+     */
+    fun token(context: Context): String? =
+        prefs(context).getString(KEY_TOKEN, null).takeUnless { it.isNullOrEmpty() }
+
+    fun setToken(context: Context, token: String?) {
+        prefs(context).edit().putString(KEY_TOKEN, token.orEmpty()).apply()
     }
 
     /** The player URL for the web renderer, or null when nothing has been configured yet. */
