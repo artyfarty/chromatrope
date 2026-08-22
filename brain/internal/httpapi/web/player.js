@@ -811,7 +811,14 @@ function sceneCursor(t) {
 		}
 		const c = rgbOf(s.colour);
 		if (!c || !want) return;
-		const d = (c[0] - want[0]) ** 2 + (c[1] - want[1]) ** 2 + (c[2] - want[2]) ** 2;
+		let d = (c[0] - want[0]) ** 2 + (c[1] - want[1]) ** 2 + (c[2] - want[2]) ** 2;
+		// Two scenes routinely give a light the same colour at different levels — a "normal" and a
+		// "dim" of the same warm white — and then brightness is the only thing that can tell them
+		// apart. Weighted to the same 0–255 scale as a channel, so it breaks a colour tie without
+		// ever outvoting a genuinely different hue.
+		if (s.brightness != null && t.brightness != null) {
+			d += ((s.brightness - t.brightness) * 2.55) ** 2;
+		}
 		if (d < bestDistance) {
 			bestDistance = d;
 			best = i;

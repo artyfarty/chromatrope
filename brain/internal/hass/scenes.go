@@ -2,6 +2,7 @@ package hass
 
 import (
 	"context"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +16,10 @@ type Scene struct {
 	// scene names like "HueRed" add nothing next to a red swatch, and the ones that do not describe
 	// a colour at all are exactly the ones a name would not help with either.
 	Colour string `json:"colour,omitempty"`
+	// Brightness is what this light is set to, as a percentage. Two scenes routinely give a light
+	// the same colour at different levels, and then brightness is the only thing that can tell a
+	// frame which of them it is currently looking at.
+	Brightness *int `json:"brightness,omitempty"`
 	// TurnsOn distinguishes "this scene makes the light red" from "this scene turns everything off",
 	// which is otherwise a guess from the name.
 	TurnsOn bool `json:"turns_on"`
@@ -42,9 +47,10 @@ type sceneConfig struct {
 // A scene's per-entity target is either a plain state string or an object. Home Assistant emits
 // both, so accept both rather than dropping half the scenes on a type error.
 type sceneConfigEntity struct {
-	State    string    `json:"state"`
-	RGBColor []float64 `json:"rgb_color"`
-	Kelvin   *float64  `json:"color_temp_kelvin"`
+	State      string    `json:"state"`
+	RGBColor   []float64 `json:"rgb_color"`
+	Kelvin     *float64  `json:"color_temp_kelvin"`
+	Brightness *float64  `json:"brightness"`
 }
 
 // refreshScenes rebuilds the light → scenes index. Called only when some widget asks for scenes.
@@ -108,6 +114,10 @@ func (w *Watcher) refreshScenes(ctx context.Context) {
 			}
 			scenes[i].TurnsOn = target.State != "off"
 			scenes[i].Colour = sceneColour(target)
+			if target.Brightness != nil {
+				pct := int(math.Round(*target.Brightness / 255 * 100))
+				scenes[i].Brightness = &pct
+			}
 		}
 		sort.Slice(scenes, func(i, j int) bool { return scenes[i].Name < scenes[j].Name })
 	}
