@@ -69,7 +69,9 @@
 	   The sweep is the same length either way, which is all burn-in cares about; only where it sits
 	   has changed. */
 	@keyframes chroma-drift {
-		from { transform: none; }
+		/* Written out rather than `none`, so there is no question of what an old television's WebView
+		   interpolates from. */
+		from { transform: translate(0, 0); }
 		to   { transform: translate(calc(var(--sx) * var(--drift, 0px)),
 		                            calc(var(--sy) * var(--drift, 0px))); }
 	}
