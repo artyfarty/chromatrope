@@ -703,7 +703,7 @@ async function showBuckets() {
 	if (!state.albumWeights) state.albumWeights = { ...(state.settings.album_weights || {}) };
 	const max = buckets.length ? buckets[0].share : 1;
 	const rows = buckets.slice(0, 60).map((b) => `
-		<tr>
+		<tr data-bucket-row="${b.key}" data-base-weight="${b.weight / (b.manual || 1)}">
 			<td class="name" title="${escapeHTML(b.name)}">${escapeHTML(b.name)}</td>
 			<td><span class="tag${b.event ? ' event' : ''}">${b.event ? 'event' : 'collection'}</span></td>
 			<td>${b.assets.toLocaleString()}</td>
@@ -711,7 +711,7 @@ async function showBuckets() {
 			<td>${b.spread_days.toLocaleString()} d</td>
 			<td><input class="boost-input ${b.manual !== 1 ? 'tuned' : ''}" type="number"
 			           min="0" max="10" step="0.1" data-boost="${b.key}" value="${b.manual}"></td>
-			<td>${(b.share * 100).toFixed(2)}%</td>
+			<td data-share>${(b.share * 100).toFixed(2)}%</td>
 			<td style="width:120px"><div class="bar" style="width:${(b.share / max) * 100}%"></div></td>
 		</tr>`).join('');
 
@@ -791,16 +791,66 @@ for (const tab of document.querySelectorAll('.tabs button')) {
 
 // The multiplier is editable in two places — on the album card and in the weights table — and both
 // write to the same pending map, so a number typed in one is the number saved from the other.
-document.addEventListener('input', (e) => {
-	const id = e.target.dataset && e.target.dataset.boost;
+//
+// Bound to both events on purpose: "input" is what makes typing feel live, "change" is what catches
+// the spinner arrows and a value committed by blurring. Relying on either alone leaves one of those
+// silently doing nothing.
+function onBoostEdit(e) {
+	const el = e.target;
+	const id = el.dataset && el.dataset.boost;
 	if (!id) return;
-	const v = Math.max(0, Math.min(10, parseFloat(e.target.value)));
-	if (!isFinite(v)) return;
-	e.target.classList.toggle('tuned', v !== 1);
+	if (!state.albumWeights) state.albumWeights = { ...(state.settings.album_weights || {}) };
+
+	// While typing, an empty field or a half-written number is not a value yet — leave the pending
+	// state alone rather than snapping it to something the person did not ask for.
+	const raw = el.value.trim();
+	if (raw === '' || isNaN(parseFloat(raw))) return;
+
+	let v = parseFloat(raw);
+	if (e.type === 'change') {
+		// Clamp when the value is committed, not on every keystroke: clamping mid-typing turns
+		// "1.2" into "1" the moment the first character lands.
+		v = Math.max(0, Math.min(10, Math.round(v * 10) / 10));
+		el.value = v;
+	}
+
+	el.classList.toggle('tuned', v !== 1);
 	// Only deviations are remembered, so the stored settings stay a list of decisions rather than a
 	// row per album.
 	if (v === 1) delete state.albumWeights[id]; else state.albumWeights[id] = v;
-});
+
+	markDirty();
+	previewShares();
+}
+
+document.addEventListener('input', onBoostEdit);
+document.addEventListener('change', onBoostEdit);
+
+// Recompute what the weights table would show, without a round trip. The share the server sent
+// already includes whatever multiplier was saved, so dividing it out recovers the arithmetic's own
+// opinion, and the pending multipliers can be applied on top.
+//
+// Row order deliberately stays put: re-sorting under the cursor while somebody is typing moves the
+// field they are editing out from under them.
+function previewShares() {
+	const rows = [...document.querySelectorAll('[data-bucket-row]')];
+	if (!rows.length) return;
+
+	const pending = state.albumWeights || {};
+	const weights = rows.map((row) => {
+		const base = parseFloat(row.dataset.baseWeight);
+		const key = row.dataset.bucketRow;
+		return base * (pending[key] ?? 1);
+	});
+	const total = weights.reduce((a, b) => a + b, 0) || 1;
+	const max = Math.max(...weights) / total || 1;
+
+	rows.forEach((row, i) => {
+		const share = weights[i] / total;
+		row.querySelector('[data-share]').textContent = (share * 100).toFixed(2) + '%';
+		row.querySelector('.bar').style.width = ((share / max) * 100) + '%';
+	});
+}
 
 function markDirty() {
 	state.dirty = true;
@@ -819,12 +869,11 @@ function markClean() {
 
 // Anything the person can move counts, including the album grid, which lives in the panel and is
 // rebuilt on every tab switch.
-document.addEventListener('input', (e) => {
-	if (e.target.closest('aside') || e.target.closest('#album-grid')) markDirty();
-});
-document.addEventListener('change', (e) => {
-	if (e.target.closest('aside') || e.target.closest('#album-grid')) markDirty();
-});
+for (const evt of ['input', 'change']) {
+	document.addEventListener(evt, (e) => {
+		if (e.target.closest('aside') || e.target.closest('#panel')) markDirty();
+	});
+}
 for (const id of ['album-all', 'album-none']) {
 	document.addEventListener('click', (e) => {
 		if (e.target.id === id) markDirty();
