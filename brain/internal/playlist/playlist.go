@@ -202,7 +202,7 @@ func (p *Planner) Library(ctx context.Context) ([]immich.Album, []immich.Asset, 
 		NoAlbums:        !src.AlbumsUsed(),
 		AlbumIDs:        src.AlbumIDs,
 		Favorites:       src.Favorites,
-		MinRating:       src.MinRating,
+		MinRating:       ratingThreshold(src),
 		Recent:          src.Recent,
 		IncludeVideos:   src.IncludeVideos,
 	})
@@ -417,6 +417,15 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	diag.DistinctSources = len(sources)
 	diag.Elapsed = time.Since(started)
 	return slots, diag, nil
+}
+
+// ratingThreshold turns the pool's on/off switch and its threshold into the single number the
+// transport understands.
+func ratingThreshold(src config.Sources) int {
+	if !src.Rated {
+		return 0
+	}
+	return src.MinRating
 }
 
 func countIn(assets []immich.Asset, set map[string]bool) int {

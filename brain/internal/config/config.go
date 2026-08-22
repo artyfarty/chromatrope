@@ -62,7 +62,11 @@ type Sources struct {
 	AlbumIDs []string `yaml:"album_ids" json:"album_ids"`
 
 	Favorites bool `yaml:"favorites" json:"favorites"`
-	// MinRating includes assets at or above this star rating; 0 disables the pool.
+	// Rated turns the rating pool on. It is separate from MinRating so that turning the pool off
+	// and setting a threshold are different acts: otherwise the only way to stop mixing in rated
+	// photos is to drag a threshold to zero, which reads like "any rating" rather than "none".
+	Rated bool `yaml:"rated" json:"rated"`
+	// MinRating is the star rating that qualifies, when the pool is on.
 	MinRating int `yaml:"min_rating" json:"min_rating"`
 	// Recent includes the N most recently added assets; 0 disables the pool.
 	Recent int `yaml:"recent" json:"recent"`
@@ -379,6 +383,9 @@ func (c *Config) applyDefaults() {
 		// A fresh install with nothing chosen yet: every album, plus a modest tail of recent
 		// uploads so a new photo appears without anyone curating anything.
 		s.Sources.Recent = 500
+	}
+	if s.Sources.MinRating == 0 {
+		s.Sources.MinRating = 5
 	}
 	if s.HistoryWindow == 0 {
 		s.HistoryWindow = Duration(72 * time.Hour)

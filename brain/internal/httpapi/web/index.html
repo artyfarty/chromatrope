@@ -186,9 +186,13 @@
 				<input type="checkbox" id="exclude_screenshots">
 				<span>Drop screenshots</span>
 			</label>
+			<label class="check">
+				<input type="checkbox" id="rated">
+				<span>Rated photos</span>
+			</label>
 			<label>
-				<div class="label-row"><span>Minimum rating</span><span id="min_rating-v"></span></div>
-				<input type="range" id="min_rating" min="0" max="5" step="1">
+				<div class="label-row"><span>Rating at least</span><span id="min_rating-v"></span></div>
+				<input type="range" id="min_rating" min="1" max="5" step="1">
 			</label>
 			<label>
 				<div class="label-row"><span>Recent uploads</span><span id="recent-v"></span></div>
@@ -278,9 +282,19 @@
 				<input type="range" id="motion_amount" min="0" max="0.3" step="0.01">
 				<div class="hint">Movement for photos already the shape of the screen.</div>
 			</label>
-			<label class="check">
-				<input type="checkbox" id="face_bias">
-				<span>End the pan on the face</span>
+			<label>
+				<div class="label-row"><span>Face bias</span></div>
+				<select id="face_bias">
+					<option value="off">Off — travel the whole photo</option>
+					<option value="end">Arrive on the face</option>
+					<option value="start">Open on the face, then drift</option>
+				</select>
+			</label>
+			<label>
+				<div class="label-row"><span>Bias window</span><span id="face_bias_window-v"></span></div>
+				<input type="range" id="face_bias_window" min="0" max="1" step="0.05">
+				<div class="hint">How much of the photo the biased pan covers. Narrow keeps the
+				subject on screen the whole slot; wide shows more of the picture.</div>
 			</label>
 		</section>
 
@@ -347,7 +361,7 @@ const KNOBS = [
 	{ id: 'history_window',    kind: 'hours'   },
 	{ id: 'max_distance',      kind: 'float', path: ['diversity', 'max_distance'] },
 	{ id: 'min_rating',        kind: 'int', path: ['sources', 'min_rating'],
-	  label: (v) => (v === 0 ? 'off' : v + '★') },
+	  label: (v) => v + '★' },
 	{ id: 'recent',            kind: 'int', path: ['sources', 'recent'],
 	  label: (v) => (v === 0 ? 'off' : v) },
 ];
@@ -413,6 +427,7 @@ function readSettings() {
 	s.diversity.enabled = $('diversity_enabled').checked;
 	s.sources.use_albums = $('use_albums').checked;
 	s.sources.favorites = $('favorites').checked;
+	s.sources.rated = $('rated').checked;
 	s.sources.exclude_duplicates = $('exclude_duplicates').checked;
 	s.sources.exclude_screenshots = $('exclude_screenshots').checked;
 	// An empty list means "every album", which is also what the picker shows when nothing has been
@@ -438,6 +453,7 @@ function writeSettings(s) {
 	$('diversity_enabled').checked = s.diversity.enabled !== false;
 	$('use_albums').checked = s.sources.use_albums !== false;
 	$('favorites').checked = !!s.sources.favorites;
+	$('rated').checked = !!s.sources.rated;
 	$('exclude_duplicates').checked = s.sources.exclude_duplicates !== false;
 	$('exclude_screenshots').checked = s.sources.exclude_screenshots !== false;
 	const chosen = (s.sources.album_ids || []).length;
@@ -452,6 +468,7 @@ function syncLabel(k) {
 const FRAME_KNOBS = [
 	{ id: 'dwell', kind: 'seconds' },
 	{ id: 'motion_amount', kind: 'float' },
+	{ id: 'face_bias_window', kind: 'float' },
 ];
 
 function writeFrame(f) {
@@ -459,7 +476,8 @@ function writeFrame(f) {
 	$('dwell').value = parseDuration(f.dwell);
 	$('motion_amount').value = f.motion_amount;
 	$('fit').value = f.fit || 'auto';
-	$('face_bias').checked = f.face_bias !== false;
+	$('face_bias').value = typeof f.face_bias === 'string' ? f.face_bias : (f.face_bias ? 'end' : 'off');
+	$('face_bias_window').value = f.face_bias_window ?? 0.55;
 	FRAME_KNOBS.forEach(syncLabel);
 }
 
@@ -468,7 +486,8 @@ function readFrame() {
 	f.dwell = Math.round(parseFloat($('dwell').value)) + 's';
 	f.motion_amount = parseFloat($('motion_amount').value);
 	f.fit = $('fit').value;
-	f.face_bias = $('face_bias').checked;
+	f.face_bias = $('face_bias').value;
+	f.face_bias_window = parseFloat($('face_bias_window').value);
 	return f;
 }
 
@@ -848,15 +867,25 @@ function planMotion(slot, f) {
 	let a = -travel, b = travel;
 	if (Math.random() < 0.5) [a, b] = [b, a]; // no fixed direction; the same photo should vary
 
-	// Face bias: end the move on the subject instead of at an arbitrary edge. The face position is
-	// a fraction of the photo, and the visible window is 1/scale of it, so the offset that centres
-	// the face is the distance from the middle, scaled into element percent.
-	if (f.face_bias && slot.faces && slot.faces.length) {
+	// Face bias aims the move at the subject. The face position is a fraction of the photo, and the
+	// visible window is 1/scale of it, so the offset that centres the face is its distance from the
+	// middle, scaled into element percent.
+	//
+	// The window matters as much as the endpoint: a biased pan that still travels the whole photo
+	// spends most of the slot away from the subject, which defeats the point of biasing.
+	const bias = typeof f.face_bias === 'string' ? f.face_bias : (f.face_bias ? 'end' : 'off');
+	if (bias !== 'off' && slot.faces && slot.faces.length) {
 		const biggest = slot.faces.reduce((m, x) => (x.area > m.area ? x : m));
 		const centre = vertical ? biggest.y + biggest.h / 2 : biggest.x + biggest.w / 2;
 		const target = clamp((0.5 - centre) * scale * 100, -travel, travel);
-		b = target;
-		a = Math.abs(target - travel) > Math.abs(target + travel) ? travel : -travel;
+
+		const span = travel * (f.face_bias_window ?? 0.55);
+		const before = clamp(target - span, -travel, travel);
+		const after = clamp(target + span, -travel, travel);
+		// Whichever side has more room, so a face near an edge still gets a visible move.
+		const other = Math.abs(before - target) >= Math.abs(after - target) ? before : after;
+
+		[a, b] = bias === 'start' ? [target, other] : [other, target];
 	}
 
 	const axis = (v) => (vertical ? `translate(0, ${v}%)` : `translate(${v}%, 0)`);

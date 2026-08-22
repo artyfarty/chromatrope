@@ -1,6 +1,39 @@
 package config
 
-import "time"
+import (
+	"bytes"
+	"encoding/json"
+	"time"
+)
+
+// FaceBias is how the pan relates to a detected subject.
+type FaceBias string
+
+const (
+	FaceBiasOff   FaceBias = "off"
+	FaceBiasStart FaceBias = "start"
+	FaceBiasEnd   FaceBias = "end"
+)
+
+// UnmarshalJSON accepts the boolean this setting used to be, so settings saved by an earlier build
+// keep working instead of being discarded wholesale at startup.
+func (f *FaceBias) UnmarshalJSON(b []byte) error {
+	trimmed := bytes.TrimSpace(b)
+	switch string(trimmed) {
+	case "true":
+		*f = FaceBiasEnd
+		return nil
+	case "false":
+		*f = FaceBiasOff
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err != nil {
+		return err
+	}
+	*f = FaceBias(s)
+	return nil
+}
 
 // Frame is the presentation half of the settings: how a slot is shown, rather than which photo it
 // holds. It is the contract a renderer implements — the console's preview mode today, a native TV
@@ -32,10 +65,17 @@ type Frame struct {
 	// some point the audience is looking at a moving detail rather than a photograph.
 	FillMaxScale float64 `yaml:"fill_max_scale" json:"fill_max_scale"`
 
-	// FaceBias aims the pan at the subject: it ends on the detected face rather than at an
-	// arbitrary edge. Portraits without a face simply pan the full range — the majority of them, so
-	// this is a refinement rather than a requirement.
-	FaceBias bool `yaml:"face_bias" json:"face_bias"`
+	// FaceBias aims the pan at the subject. Portraits without a detected face simply pan their full
+	// range — the majority of them, so this refines the pan rather than gating it.
+	//
+	//   "off"   — travel the whole overflow, edge to edge
+	//   "end"   — arrive on the face, having started away from it
+	//   "start" — open on the face and drift away, revealing its surroundings
+	FaceBias FaceBias `yaml:"face_bias" json:"face_bias"`
+	// FaceBiasWindow is how much of the full travel is used when biasing, from 0 (hold still on the
+	// face) to 1 (the whole range). Narrowing keeps the subject in view for the entire slot, which
+	// is the point of biasing at all — a full-range pan spends most of its time elsewhere.
+	FaceBiasWindow float64 `yaml:"face_bias_window" json:"face_bias_window"`
 
 	// Backdrop fills the space a photo does not cover: "blur" enlarges and blurs the photo itself,
 	// "black" leaves it empty.
@@ -76,7 +116,8 @@ func FrameDefaults() Frame {
 		MotionAmount:   0.08,
 		Fit:            "auto",
 		FillMaxScale:   3,
-		FaceBias:       true,
+		FaceBias:       FaceBiasEnd,
+		FaceBiasWindow: 0.55,
 		Backdrop:       "blur",
 		ShowSource:     true,
 		ShowDate:       true,
@@ -115,5 +156,14 @@ func (f *Frame) Normalise() {
 	}
 	if f.FillMaxScale < 1 {
 		f.FillMaxScale = 3
+	}
+	switch f.FaceBias {
+	case FaceBiasOff, FaceBiasStart, FaceBiasEnd:
+	default:
+		f.FaceBias = FaceBiasEnd
+	}
+	f.FaceBiasWindow = clamp(f.FaceBiasWindow, 0, 1)
+	if f.FaceBiasWindow == 0 && f.FaceBias != FaceBiasOff {
+		f.FaceBiasWindow = 0.55
 	}
 }
