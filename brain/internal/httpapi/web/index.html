@@ -1020,12 +1020,17 @@ function onOverlayEdit(e) {
 	const w = f.widgets[Number(row.dataset.widgetIndex)];
 	if (!w) return;
 
+	// Redrawing the panel detaches the element the event came from, so the document-level listener
+	// that lights up Save finds no #panel to match against and quietly does nothing. Anything that
+	// rebuilds has to say it is dirty itself.
 	if (e.target.hasAttribute('data-widget-type')) {
 		w.type = e.target.value;
 		// The fields depend on the type, and an entity chosen for a thermostat is meaningless on a
 		// clock — drop it rather than carry it invisibly.
 		w.entity = '';
 		w.format = '';
+		w.arrows = '';
+		markDirty();
 		showOverlay();
 		return;
 	}
@@ -1035,6 +1040,7 @@ function onOverlayEdit(e) {
 		w.arrows = e.target.value;
 		// The hint under the field depends on the choice, and a scene widget makes the brain start
 		// looking for scenes — worth showing that the field meant something.
+		markDirty();
 		showOverlay();
 		return;
 	} else if (e.target.hasAttribute('data-widget-entity')) w.entity = e.target.value.trim();

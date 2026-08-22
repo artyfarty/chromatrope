@@ -170,3 +170,18 @@
 
 	/* The arrows name what they do to the focused widget, and go quiet where they do nothing. */
 	#frame .keys.inert span:nth-child(2) { opacity: .4; }
+
+	/* A scene's colour swatch: the colour the light takes in that scene, which is the label. */
+	#frame .tile .swatch {
+		display: inline-block; vertical-align: baseline;
+		width: calc(var(--tile-w) * .055); height: calc(var(--tile-w) * .055);
+		margin-right: calc(var(--tile-w) * .035); border-radius: 50%;
+		background: var(--c, #6b7280);
+		box-shadow: 0 0 calc(var(--tile-w) * .04) var(--c, transparent);
+	}
+	/* A scene that switches the light off: hollow, because a black dot over a dark photograph is no
+	   marker at all. */
+	#frame .tile .swatch.off {
+		background: none; box-shadow: none;
+		border: calc(var(--tile-w) * .009) solid rgba(255, 255, 255, .55);
+	}

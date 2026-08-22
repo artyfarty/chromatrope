@@ -521,9 +521,18 @@ function renderTile(w, f) {
 	let value;
 	let word = STATUS_WORD[t.status] || t.status || '';
 	if (arrows === 'scene' && t.scenes && t.scenes.length) {
-		const scene = t.scenes[sceneCursor(t)];
-		value = `<span class="now scene${pending ? ' pending' : ''}">${escapeHTML(scene.name)}</span>`;
-		word = `${sceneCursor(t) + 1}/${t.scenes.length}`;
+		const at = sceneCursor(t);
+		const scene = t.scenes[at];
+		// The colour is the label. A scene called "HueRed" tells nobody anything a red dot does not,
+		// and the ones whose names say nothing at all are exactly the ones a name cannot help with.
+		// A scene that turns the light off gets a hollow marker rather than a black one, which over
+		// a dark photograph would be no marker at all.
+		const swatch = scene.turns_on
+			? `<span class="swatch" style="--c:${scene.colour || mark}"></span>`
+			: '<span class="swatch off"></span>';
+		value = `<span class="now scene${pending ? ' pending' : ''}">${swatch}` +
+		        `${escapeHTML(scene.name)}</span>`;
+		word = `${at + 1}/${t.scenes.length}`;
 	} else if (t.brightness === undefined || t.brightness === null) {
 		value = `<span class="now">${t.on ? 'on' : 'off'}</span>`;
 	} else {
@@ -777,15 +786,47 @@ function cycle(w, t, options, current, direction, apply) {
 }
 
 // Scenes have no "which one is on" — Home Assistant does not record it, and two scenes can leave a
-// light looking identical. So the frame keeps its own cursor, seeded by matching the light's current
-// colour against what each scene would make it: step right from what you are looking at, not from
-// whatever happened to be first in the list.
+// light looking identical. So the frame works out where it is: step right from what you are looking
+// at, not from whatever happened to be first in the list.
+//
+// By nearest colour rather than by an exact match, because a scene's stored target and what the lamp
+// is actually reporting almost never agree to the byte: bulbs round, gamuts clip, and a colour
+// temperature is converted twice on the way. An equality test finds the right scene approximately
+// never, which is how a tile ends up opening on "everything off" while the lamp is plainly lit.
 function sceneCursor(t) {
 	const held = frame.scenes[t.entity];
 	if (held !== undefined && held < t.scenes.length) return held;
-	const at = t.scenes.findIndex((s) => s.colour && t.colour &&
-		s.colour.toLowerCase() === t.colour.toLowerCase());
-	return at >= 0 ? at : 0;
+
+	const lit = !!t.on;
+	const want = lit ? rgbOf(t.colour) : null;
+	let best = -1;
+	let bestDistance = Infinity;
+
+	t.scenes.forEach((s, i) => {
+		// A scene that turns the light off cannot be what a lit lamp is showing, and vice versa.
+		if (!!s.turns_on !== lit) return;
+		if (!lit) {
+			if (best < 0) best = i;
+			return;
+		}
+		const c = rgbOf(s.colour);
+		if (!c || !want) return;
+		const d = (c[0] - want[0]) ** 2 + (c[1] - want[1]) ** 2 + (c[2] - want[2]) ** 2;
+		if (d < bestDistance) {
+			bestDistance = d;
+			best = i;
+		}
+	});
+	// A poor match is still the closest thing to the truth available; only fall back to the start of
+	// the list when nothing was comparable at all.
+	return best >= 0 ? best : 0;
+}
+
+function rgbOf(hex) {
+	const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+	if (!m) return null;
+	const n = parseInt(m[1], 16);
+	return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
 // The scene applies as you step onto it rather than waiting for a confirming press. Somebody doing
