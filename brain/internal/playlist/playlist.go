@@ -435,8 +435,10 @@ type Options struct {
 	Device string
 	Slots  int
 	Seed   uint64
-	// Record writes the plan into playback history. The TV reports what it actually displayed, so
-	// only that path should record; previews in the admin UI must not pollute history.
+	// Record marks this as a batch somebody intends to play, rather than a preview. It no longer
+	// writes history — the client reports each photograph as it goes up, and recording forty at
+	// hand-over counted every one of them whether or not anybody saw it. A restart then burned forty
+	// assets of history in a second, and forty is a whole evening's worth.
 	Record bool
 
 	// ScreenW and ScreenH are what the asking screen says it has, in device pixels. Whether one
@@ -692,15 +694,6 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 		}
 	}
 	diag.FacesTime = time.Since(stage)
-
-	if opts.Record {
-		now := time.Now()
-		for _, s := range slots {
-			if err := p.hist.Record(ctx, opts.Device, s.Asset.ID, s.Source, now); err != nil {
-				return nil, Diagnostics{}, err
-			}
-		}
-	}
 
 	diag.DistinctSources = len(sources)
 	diag.Elapsed = time.Since(started)

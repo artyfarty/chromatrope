@@ -48,9 +48,21 @@ for as long as this shape holds; changing a field's meaning means bumping it.
 
 `POST /api/shown` — `{"device":"…","asset_id":"…","source":"…"}`
 
-The client reports what it **actually displayed**, which may differ from what it was given: a viewer
-can skip a slot. History that records intent rather than reality drifts away from what anyone saw,
-and both repeat-avoidance and visual diversity read from that history.
+The client reports what it **actually displayed**, one photograph at a time, as each goes up. Both
+halves of a pair are reported: both were on the wall.
+
+This is the only thing that writes history. `/api/next` used to write the whole batch down as it
+handed it over, which counted forty photographs whether or not anybody saw them — so an app restart
+burned forty assets of history in a second, and forty is a whole evening's worth. With the reference
+library that had put 3610 of 5402 assets inside the seventy-two-hour window, which left
+repeat-avoidance vetoing nine draws in ten and the slideshow repeating itself: exactly the thing
+history exists to prevent.
+
+A client that never reports gets no repeat-avoidance, which is the honest consequence of a client
+that cannot say what it showed.
+
+`POST /api/history/prune[?hours=N]` — forget plays older than N hours, or all of them. History is a
+veto, and a veto over most of the library leaves the sampler nothing to draw from.
 
 ## Media
 

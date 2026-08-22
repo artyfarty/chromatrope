@@ -239,3 +239,26 @@ Faces are counted **over the pool**, not the whole library. The number that matt
 somebody would come up on the wall, and a person filling an album nobody selected does not come up
 at all. Which is why the count in the console (404 for the most common) is far below the library
 figure (2341): most of those photographs are in albums that are not selected.
+
+## Two kinds of veto
+
+The sampler draws, weighs the candidate, and redraws when it is objectionable — twelve times, because
+on a small library every candidate may legitimately be objectionable and the show must go on. What
+happens when those twelve run out is the interesting part, and it was wrong.
+
+It took the last candidate it had drawn, whatever it was. With 3610 of 5402 assets inside the history
+window, nine draws in ten came back vetoed, twelve attempts ran out on **25 to 31 slots of 40**, and
+what got forced through included photographs already in the same batch. Seed 3 had the same asset at
+slots 28 and 35 — visible in the player, invisible in the console's card grid, which draws only the
+first photograph of each slot.
+
+So vetoes are now of two kinds:
+
+| | | overruled when nothing better turns up |
+| --- | --- | --- |
+| **soft** | shown recently · looks like something shown recently · damped because that face comes up often | yes — showing something from last week is the mildest possible failure |
+| **hard** | already in this batch · thrown out from the sofa · a banned face · that moment already used | never — the same photograph twice in one sitting is far more visible than a repeat from yesterday |
+
+Twelve forbidden draws in a row end the batch rather than lying about it. And the exhaustion path
+takes the *first merely discouraged* candidate rather than the last one drawn, which is a better
+photograph by construction.

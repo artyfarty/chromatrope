@@ -120,6 +120,31 @@ async function frameStart() {
 	frameNext(1);
 }
 
+// History records what was displayed, not what was planned.
+//
+// The brain used to write the whole batch down the moment it handed it over, which counted forty
+// photographs whether or not anybody saw them — and a restart burned forty assets in a second, when
+// forty is a whole evening's worth. Repeat-avoidance then had nothing left to draw from and the
+// slideshow started repeating, which is exactly the thing history exists to prevent.
+function reportShown(slot) {
+	if (!kiosk || !slot) return;
+	api('/api/shown', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ device: deviceName(), asset_id: slot.asset_id, source: slot.source }),
+	}).catch(() => {});
+	// A pair is two photographs on the wall, and both of them have been seen.
+	if (slot.companion) {
+		api('/api/shown', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				device: deviceName(), asset_id: slot.companion.asset_id, source: slot.source,
+			}),
+		}).catch(() => {});
+	}
+}
+
 // The renderer changed under us. A television is not somewhere anybody goes to press reload, and
 // until now a deployed player only reached one when the device was next power-cycled.
 function reloadPlayer(version) {
@@ -238,8 +263,9 @@ function frameNext(step) {
 		return;
 	}
 	frame.i = (frame.i + step + frame.slots.length) % frame.slots.length;
-	frameRender(frame.slots[frame.i]);
-
+	const slot = frame.slots[frame.i];
+	frameRender(slot);
+	reportShown(slot);
 	armDwell();
 }
 
@@ -1276,16 +1302,8 @@ function closeStrip() {
 	if (moved) {
 		frame.slots.splice(from + 1, 0, { ...chosen, pool: frame.slots[from].pool, why: {} });
 		if (chosen.verdict) frame.verdicts[chosen.asset_id] = chosen.verdict;
-		// It was displayed, and history records what was displayed rather than what was planned.
-		if (kiosk) {
-			api('/api/shown', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					device: deviceName(), asset_id: chosen.asset_id, source: chosen.source,
-				}),
-			}).catch(() => {});
-		}
+		// It was displayed, and history records what was displayed.
+		reportShown(chosen);
 	}
 
 	// Whatever is on the wall stays on the wall. Having moved, that photograph is now the slot the
