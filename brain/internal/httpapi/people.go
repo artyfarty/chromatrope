@@ -25,10 +25,28 @@ func (s *Server) people(w http.ResponseWriter, r *http.Request) {
 		ids = append(ids, a.ID)
 	}
 
-	people, err := s.src.People(r.Context(), ids)
+	// Counted over the pool by default, because the number that matters for balancing is how often
+	// somebody would come up on the wall. But somebody looking for a face to ban may well be looking
+	// for one that is *not* in the pool today — the album it lives in is deselected, and the person
+	// is invisible precisely when they most need finding. So the whole library is a query away.
+	everyone := r.URL.Query().Get("scope") == "library"
+
+	inPool := map[string]int{}
+	pooled, err := s.src.People(r.Context(), ids)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
+	}
+	for _, p := range pooled {
+		inPool[p.ID] = p.Assets
+	}
+
+	people := pooled
+	if everyone {
+		if people, err = s.src.People(r.Context(), nil); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 
 	// Photographs of no one are a participant in the balancing like anybody else — usually the
@@ -49,7 +67,10 @@ func (s *Server) people(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	faceless := len(assets) - len(withFaces)
-	if faceless > 0 {
+	// "No one" is a statement about the pool: it is how many of the photographs on offer have nobody
+	// in them. Across the whole library it would be a number about photographs that are not on offer,
+	// which is not the same thing and would not mean anything.
+	if faceless > 0 && !everyone {
 		people = append([]immich.Person{{
 			ID: selection.NoOne, Name: "no one", Assets: faceless,
 		}}, people...)
@@ -83,7 +104,10 @@ func (s *Server) people(w http.ResponseWriter, r *http.Request) {
 			"weight": faceWeight(sel.FaceWeights, p.ID),
 			"face":   "/media/person/" + p.ID,
 		}
+		item["in_pool"] = inPool[p.ID] > 0
+		item["pool_assets"] = inPool[p.ID]
 		if p.ID == selection.NoOne {
+			item["in_pool"] = true
 			item["name"] = "no one"
 			item["named"] = true
 			item["face"] = ""

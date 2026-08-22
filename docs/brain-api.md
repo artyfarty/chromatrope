@@ -7,11 +7,14 @@ Default listen address is `:8477` (`brain serve -addr`).
 
 ## The render plan
 
-`GET /api/plan?n=24[&seed=N]` — preview slots **without** recording them.
-`GET /api/next?device=NAME&n=5` — the same, recorded as played.
+`GET /api/plan?n=24[&seed=N]` — a preview, for the console.
+`GET /api/next?device=NAME&n=5[&vw=&vh=&dpr=]` — a batch a screen intends to play.
 
-The split matters: the admin console re-plans on every settings change, and if those previews
-counted as playback the history would fill with photos nobody saw.
+Neither writes history any more; only [`/api/shown`](#playback-feedback) does. The split still
+matters, for two smaller reasons: `next` requires a device, so the plan can be made against what that
+screen says its viewport is — whether a photograph can fill it is a question about a particular
+screen — and a console re-planning on every settings change should not be indistinguishable from a
+television settling in for the evening.
 
 ```jsonc
 {

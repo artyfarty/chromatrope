@@ -203,6 +203,10 @@
 	.album .no-one small { font-size: 11px; opacity: .7; }
 	.album.banned { border-color: var(--event); box-shadow: 0 0 0 1px var(--event) inset; }
 	.album.banned .cover img { opacity: .25; filter: grayscale(1); }
+	/* Somebody the current album selection does not contain: still bannable, just not on the wall. */
+	.album.absent { opacity: .6; }
+	.tabs button.on, .diag button.on { background: var(--panel-2); color: var(--ink);
+	                                   border-color: var(--accent); }
 	.album .n.unnamed { color: var(--ink-dim); font-style: italic; font-weight: 400; }
 	.album .boost { display: flex; align-items: center; gap: 6px; padding: 0 10px 9px;
 	                font-size: 12px; color: var(--ink-dim); }
@@ -1289,10 +1293,14 @@ async function showSettings() {}
 // a scale rather than a separate list with its own rules. Faces rather than names, because a list of
 // names is a list of names and a list of faces is something a person recognises.
 async function showFaces() {
-	const people = await api('/api/people');
+	const everyone = state.facesScope === 'library';
+	const people = await api('/api/people' + (everyone ? '?scope=library' : ''));
 	if (!state.faceWeights) state.faceWeights = { ...(state.settings.face_weights || {}) };
 
-	const shown = people.filter((p) => p.assets >= 3);
+	// A face Immich has seen twice is a clustering artefact rather than a person, and there are a
+	// great many of them across a whole library.
+	const floor = everyone ? 8 : 3;
+	const shown = people.filter((p) => p.assets >= floor);
 	const cards = shown.map((p) => {
 		const w = state.faceWeights[p.id] ?? 1;
 		// "No one" is a participant in the balancing like anybody else, usually the largest, so it
@@ -1300,12 +1308,17 @@ async function showFaces() {
 		const crop = p.face
 			? `<img loading="lazy" src="${p.face}" alt="">`
 			: '<div class="no-one">no one<br><small>landscapes, objects, everything else</small></div>';
-		return `<label class="album ${w === 0 ? 'banned' : ''}" data-face-card="${p.id}">
+		// Away from the pool the share of it means nothing, so say where they are instead.
+		const right = everyone
+			? (p.in_pool ? `${p.pool_assets.toLocaleString()} on the wall` : 'not in the pool')
+			: `${(p.share * 100).toFixed(1)}%`;
+		return `<label class="album ${w === 0 ? 'banned' : ''} ${everyone && !p.in_pool ? 'absent' : ''}"
+		               data-face-card="${p.id}">
 			<div class="cover face-crop">${crop}</div>
 			<div class="who">
 				<div class="n ${p.named ? '' : 'unnamed'}" title="${escapeHTML(p.name)}">${escapeHTML(p.name)}</div>
 				<div class="s"><span>${p.assets.toLocaleString()} photos</span>
-					<span>${(p.share * 100).toFixed(1)}%</span></div>
+					<span>${right}</span></div>
 			</div>
 			<div class="boost" title="0 means never show a photograph with them in it">
 				<span>airtime ×</span>
@@ -1317,11 +1330,25 @@ async function showFaces() {
 
 	$('panel').innerHTML = `
 		<div class="diag">
-			<span><b>${shown.length}</b> people in the pool${people.length > shown.length
-				? ` · ${people.length - shown.length} with fewer than three photos are hidden` : ''}</span>
-			<span>0 is never · the slider in the sidebar evens the rest out · applies on Save</span>
+			<span><b>${shown.length}</b> ${everyone ? 'people in the library' : 'people in the pool'}${
+				people.length > shown.length
+					? ` · ${people.length - shown.length} with fewer than ${floor} photos are hidden` : ''}</span>
+			<span>
+				<button class="ghost ${everyone ? '' : 'on'}" data-faces-scope="pool">In the pool</button>
+				<button class="ghost ${everyone ? 'on' : ''}" data-faces-scope="library">Everyone</button>
+			</span>
+			<span><input type="text" id="face-filter" placeholder="filter by name" style="width:180px"></span>
+			<span>0 is never · applies on Save</span>
 		</div>
-		<div class="albums">${cards}</div>`;
+		<div class="albums" id="face-grid">${cards}</div>`;
+
+	$('face-filter').addEventListener('input', (e) => {
+		const q = e.target.value.toLowerCase();
+		document.querySelectorAll('[data-face-card]').forEach((card) => {
+			card.style.display = card.querySelector('.n').textContent.toLowerCase().includes(q)
+				? '' : 'none';
+		});
+	});
 }
 
 // Kept apart from the album multiplier handler because they write to different maps, and one
@@ -1474,6 +1501,10 @@ $('panel').addEventListener('click', (e) => {
 	}
 	if (state.tab === 'overlay') onOverlayClick(e);
 	if (state.tab === 'verdicts' && e.target.id === 'immich-save') saveImmichLink();
+	if (state.tab === 'faces' && e.target.dataset.facesScope) {
+		state.facesScope = e.target.dataset.facesScope;
+		showFaces();
+	}
 });
 $('panel').addEventListener('change', onOverlayEdit);
 $('panel').addEventListener('input', onOverlayEdit);
