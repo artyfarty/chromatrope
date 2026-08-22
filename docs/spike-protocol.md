@@ -47,7 +47,16 @@ faces are one query, and embeddings return plausible neighbours.
 expected, the DB path degrades to an optimisation and the API path becomes primary — the interface
 split makes that a config change.
 
-## Spike B — device rendering
+## Spike B — device rendering — **DONE** (2026-08-22)
+
+Run the cheap way round: rather than building a native stage to compare against a hypothetical web
+one, the web player was pointed at the television through a WebView shell and measured as a finished
+thing. Numbers, and what they decided, are in [adr/0001](adr/0001-rendering-engine.md); the shell
+and how to measure it again are in [tv-client.md](tv-client.md).
+
+The original protocol follows.
+
+### Original protocol
 
 **Question:** does the native scene hold frame pacing and memory on the primary device, and what does
 a WebView panel cost when one is present?

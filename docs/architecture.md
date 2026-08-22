@@ -28,6 +28,7 @@ TV (Kotlin, Compose + GL ES)
 | Transitions, Ken Burns, collage layout | TV | Needs GPU-level determinism; see [adr/0001](adr/0001-rendering-engine.md). |
 | Decode, bitmap cache, frame pacing | TV | Dominates device memory; must be controlled locally. |
 | Playback continuity when the NAS is down | TV | See degraded mode below. |
+| Telling screens that settings changed | brain | A push, not a poll: see [brain-api.md](brain-api.md). |
 
 ## Data flow for one slot
 
@@ -51,6 +52,16 @@ The NAS reboots, gets upgraded, and occasionally breaks. The TV must therefore:
 - when the brain is unreachable, keep playing from that cache, reshuffling locally, and surface the
   state as a discreet indicator rather than an error screen;
 - resume cleanly, without a burst of catch-up requests, when the brain returns.
+
+## The client, as built
+
+The television client ([tv-client.md](tv-client.md)) is a shell around a renderer: dream service,
+activity, remote control, and one configured URL. It holds no credentials.
+
+The renderer inside it is currently the brain's own web player, which is also what the console
+previews with — one implementation, developed in a browser and measured on the device. The native
+renderer is the destination and the reason [adr/0001](adr/0001-rendering-engine.md) exists; the
+measurement that settles the timing is recorded there.
 
 ## Deployment shape
 
