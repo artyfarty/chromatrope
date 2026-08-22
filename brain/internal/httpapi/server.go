@@ -385,11 +385,19 @@ func (s *Server) plan(record bool) http.HandlerFunc {
 			s.noteScreen(device, r)
 		}
 
+		// Whether one photograph can fill the screen is a question about a particular screen, and
+		// the screens say so with every batch they ask for.
+		s.screensMu.Lock()
+		known := s.screens[device]
+		s.screensMu.Unlock()
+
 		slots, diag, err := s.planner.Plan(r.Context(), playlist.Options{
-			Device: device,
-			Slots:  n,
-			Seed:   seed,
-			Record: record,
+			Device:  device,
+			Slots:   n,
+			Seed:    seed,
+			Record:  record,
+			ScreenW: int(float64(known.Width) * known.DPR),
+			ScreenH: int(float64(known.Height) * known.DPR),
 		})
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)

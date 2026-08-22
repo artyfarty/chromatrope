@@ -117,6 +117,7 @@ type diagnostics struct {
 	ExcludedSimilar  int    `json:"excluded_similar"`
 	ExcludedDisliked int    `json:"excluded_disliked"`
 	Paired           int    `json:"paired"`
+	PairedForFit     int    `json:"paired_for_fit"`
 	DropDuplicates   int    `json:"dropped_duplicates"`
 	DropScreenshots  int    `json:"dropped_screenshots"`
 	DistinctSources  int    `json:"distinct_sources"`
@@ -140,6 +141,7 @@ func planDTO(slots []playlist.Slot, diag playlist.Diagnostics, frame config.Fram
 			ExcludedSimilar:  diag.ExcludedSimilar,
 			ExcludedDisliked: diag.ExcludedDisliked,
 			Paired:           diag.Paired,
+			PairedForFit:     diag.PairedForFit,
 			DropDuplicates:   diag.DroppedDuplicates,
 			DropScreenshots:  diag.DroppedScreenshots,
 			DistinctSources:  diag.DistinctSources,

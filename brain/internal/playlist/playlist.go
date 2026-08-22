@@ -58,9 +58,11 @@ type Diagnostics struct {
 	// ExcludedDisliked is how much of the pool somebody has thrown out. Unlike the vetoes above it
 	// never expires, so it is worth being able to see it growing.
 	ExcludedDisliked int
-	// Paired is how many slots ended up as two portraits rather than one.
-	Paired   int
-	PairTime time.Duration
+	// Paired is how many slots ended up as two portraits rather than one, and how many of those were
+	// paired because one photograph could not have filled the screen.
+	Paired       int
+	PairedForFit int
+	PairTime     time.Duration
 	// DroppedDuplicates and DroppedScreenshots are removed from the library outright, unlike the
 	// vetoes above, which only push a candidate aside for now.
 	DroppedDuplicates  int
@@ -436,6 +438,12 @@ type Options struct {
 	// Record writes the plan into playback history. The TV reports what it actually displayed, so
 	// only that path should record; previews in the admin UI must not pollute history.
 	Record bool
+
+	// ScreenW and ScreenH are what the asking screen says it has, in device pixels. Whether one
+	// photograph can fill a screen is a question about a particular screen, and the screens tell us
+	// — see the viewport a player reports with every batch. Zero falls back to 1080p, which is what
+	// a television is until it says otherwise.
+	ScreenW, ScreenH int
 }
 
 // Plan draws the next slots.
@@ -596,10 +604,31 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	stage = time.Now()
 	frame := p.Frame()
 	how := selection.Pairing{FromBurst: frame.PairsFromBursts(), Reach: frame.PairReach}
+	screenW, screenH := opts.ScreenW, opts.ScreenH
+	if screenW <= 0 || screenH <= 0 {
+		screenW, screenH = 1920, 1080
+	}
+
 	for i := range slots {
-		if frame.PairPortraits <= 0 || !slots[i].Asset.IsPortrait() ||
-			rng.Float64() >= frame.PairPortraits {
+		if frame.PairMode == "never" || !slots[i].Asset.IsPortrait() {
 			continue
+		}
+		a := slots[i].Asset
+
+		// The case pairing was built for: one photograph that cannot fill this screen is shown as a
+		// narrow column between two margins, and two of them is simply better than that. Pairing one
+		// that was fine on its own is a taste, which is what the probability is for.
+		alone := frame.FillsAlone(a.Width, a.Height, screenW, screenH, 1)
+		if alone && (frame.PairMode != "chance" || rng.Float64() >= frame.PairPortraits) {
+			continue
+		}
+		// And only if the pair actually helps: two photographs that still cannot fill their halves
+		// are two narrow columns instead of one, which is not an improvement.
+		if !alone && !frame.FillsAlone(a.Width, a.Height, screenW, screenH, 2) {
+			continue
+		}
+		if !alone {
+			diag.PairedForFit++
 		}
 
 		tooAlike := map[string]bool{}

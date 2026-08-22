@@ -94,6 +94,19 @@ type Frame struct {
 	// 1. A portrait on a sixteen-by-nine screen is either cropped to a third of itself or shown as a
 	// column between two margins; two of them side by side is the arrangement the shape was asking
 	// for. Not always, because a wall of diptychs is its own kind of monotony.
+	// PairMode is when to pair at all:
+	//
+	//	"never"  — always one photograph at a time
+	//	"needed" — only where one photograph cannot fill the screen, so the pair replaces the
+	//	           narrowed column rather than replacing an ordinary slot
+	//	"chance" — that, plus PairPortraits of the rest
+	//
+	// Kept separate from PairPortraits rather than folded into it so that settings saved by an
+	// earlier build still parse: a number where a string is expected fails the whole blob, and the
+	// blob holds everything else somebody has tuned.
+	PairMode string `yaml:"pair_mode" json:"pair_mode"`
+	// PairPortraits is how often a portrait that *could* fill the screen is paired anyway, from 0 to
+	// 1. Only consulted in "chance" mode.
 	PairPortraits float64 `yaml:"pair_portraits" json:"pair_portraits"`
 	// PairFromBurst allows the partner to be another frame of the same moment. Often it should not
 	// be: a burst is frequently the same frame twice, and two near-identical portraits side by side
@@ -187,6 +200,29 @@ type Widget struct {
 	Scale float64 `yaml:"scale" json:"scale"`
 }
 
+// FillsAlone reports whether one photograph of this shape can cover a screen of that shape without
+// being enlarged past PanMaxUpscale — the same arithmetic the renderer uses to decide between a
+// full-width pan and a narrow column, so the two cannot disagree about what "cannot fill" means.
+//
+// panes is how many photographs would share the screen: a portrait that cannot fill a television
+// may fill half of one comfortably, which is the entire reason pairing helps.
+func (f Frame) FillsAlone(w, h, screenW, screenH, panes int) bool {
+	if w <= 0 || h <= 0 || screenW <= 0 || screenH <= 0 || f.PanMaxUpscale <= 0 {
+		return true
+	}
+	paneW := float64(screenW) / float64(panes)
+	imgAspect := float64(w) / float64(h)
+	frameAspect := paneW / float64(screenH)
+
+	cover := frameAspect / imgAspect
+	fitted := float64(screenH) / float64(h)
+	if imgAspect > frameAspect {
+		cover = imgAspect / frameAspect
+		fitted = paneW / float64(w)
+	}
+	return f.PanMaxUpscale/fitted >= cover+f.MotionAmount
+}
+
 // PairsFromBursts resolves the tri-state pointer. Defaults to true, because the similarity check
 // below it is what makes bursts usable rather than the burst itself being the problem.
 func (f Frame) PairsFromBursts() bool { return f.PairFromBurst == nil || *f.PairFromBurst }
@@ -271,6 +307,10 @@ func FrameDefaults() Frame {
 		// catches the 960x1280 telephone era, which is what this is for.
 		PanMaxUpscale: 1.5,
 		PanMinWidth:   0.55,
+		// Pairing where it earns its place: a portrait that cannot fill the screen alone is shown
+		// as a narrow column between two margins, and two of them is simply better than that.
+		// Pairing ones that were fine on their own is a taste, and tastes start off.
+		PairMode:      "needed",
 		PairPortraits: 0.5,
 		// Bursts are allowed, but only through the similarity check — which is what makes them
 		// usable at all, since the frame next to a portrait is so often the same portrait.
@@ -332,6 +372,11 @@ func (f *Frame) Normalise() {
 	}
 	f.PanMinWidth = clamp(f.PanMinWidth, 0, 1)
 	f.PairPortraits = clamp(f.PairPortraits, 0, 1)
+	switch f.PairMode {
+	case "never", "needed", "chance":
+	default:
+		f.PairMode = "needed"
+	}
 	f.PairMinDistance = clamp(f.PairMinDistance, 0, 1)
 	if f.PairReach != "anywhere" {
 		f.PairReach = "near"

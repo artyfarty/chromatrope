@@ -383,11 +383,21 @@
 				</select>
 			</label>
 			<label>
-				<div class="label-row"><span>Pair portraits</span><span id="pair_portraits-v"></span></div>
+				<div class="label-row"><span>Pair portraits</span></div>
+				<select id="pair_mode">
+					<option value="never">Never — one photograph at a time</option>
+					<option value="needed">Only where one cannot fill the screen</option>
+					<option value="chance">That, and sometimes anyway</option>
+				</select>
+				<div class="hint">A portrait that cannot fill a wide screen is shown as a narrow
+				column between two margins; two of them is the shape the screen was asking for. The
+				middle option pairs exactly those and leaves the rest alone.</div>
+			</label>
+			<label>
+				<div class="label-row"><span>…and sometimes anyway</span><span id="pair_portraits-v"></span></div>
 				<input type="range" id="pair_portraits" min="0" max="1" step="0.05">
-				<div class="hint">How often a portrait is shown beside another from the same album
-				rather than alone. A portrait on a wide screen is either cropped to a third of itself
-				or a column between two margins; two of them is the shape the screen was asking for.</div>
+				<div class="hint">How often a portrait that could have filled the screen on its own is
+				paired regardless. Only used by the third option.</div>
 			</label>
 			<label class="check">
 				<input type="checkbox" id="pair_from_burst">
@@ -622,6 +632,7 @@ function writeFrame(f) {
 	$('pan_max_upscale').value = f.pan_max_upscale ?? 1.5;
 	$('pan_min_width').value = f.pan_min_width ?? 0.55;
 	$('pair_portraits').value = f.pair_portraits ?? 0.5;
+	$('pair_mode').value = f.pair_mode || 'needed';
 	$('pair_from_burst').checked = f.pair_from_burst !== false;
 	$('pair_min_distance').value = f.pair_min_distance ?? 0.15;
 	$('pair_reach').value = f.pair_reach || 'near';
@@ -648,6 +659,7 @@ function readFrame() {
 	f.pan_max_upscale = parseFloat($('pan_max_upscale').value);
 	f.pan_min_width = parseFloat($('pan_min_width').value);
 	f.pair_portraits = parseFloat($('pair_portraits').value);
+	f.pair_mode = $('pair_mode').value;
 	f.pair_from_burst = $('pair_from_burst').checked;
 	f.pair_min_distance = parseFloat($('pair_min_distance').value);
 	f.pair_reach = $('pair_reach').value;
@@ -728,7 +740,8 @@ async function showPlan() {
 			<span><b>${d.moments.toLocaleString()}</b> moments from ${d.pool_assets.toLocaleString()} photos</span>
 			<span>vetoed <b>${d.excluded_recent}</b> recent, <b>${d.excluded_similar}</b> look-alikes</span>
 			<span>dropped <b>${d.dropped_duplicates}</b> duplicates, <b>${d.dropped_screenshots}</b> screenshots</span>
-			<span><b>${d.paired || 0}</b> paired</span>
+			<span><b>${d.paired || 0}</b> paired${d.paired_for_fit
+				? `, <b>${d.paired_for_fit}</b> because one would not have filled the screen` : ''}</span>
 			<span>${t.total} ms (library ${t.library}, similarity ${t.similarity}, draw ${t.draw})</span>
 		</div>
 		<div class="grid">${cards}</div>
