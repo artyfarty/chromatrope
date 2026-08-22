@@ -55,6 +55,11 @@ Measured on the reference Shield with the drift disabled, `edge_margin: 2.5` put
 glyph side-bearing. The viewport itself reports 960×540 CSS at dpr 2 — exactly the panel — so
 nothing is being cropped and the stylesheet is the only thing deciding where the overlays sit.
 
+With the drift running, screenshots of the same caption land at 51, 69 and 75 px: a floor of 51 —
+48 plus that side-bearing — a ceiling of 75, and a spread of exactly the 24 px amplitude. In the
+browser, seeking the animation to each end of its sweep gives 48/48 and 72/72 at all four corners,
+horizontally and vertically alike. Before, the same measurement read 72/72 and **24/24**.
+
 ## Widget types
 
 | Type | Shows | Interactive |
