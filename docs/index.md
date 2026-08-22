@@ -7,6 +7,7 @@ working notes underneath it — the *why*, the quirks, and the measurements.
 
 | Document | What it covers |
 | --- | --- |
+| [installation.md](installation.md) | The walkthrough: from an Immich install to a photograph on a wall — the read-only role, the mount, compose, choosing what it shows, the television. |
 | [architecture.md](architecture.md) | The brain/TV split, data flow, degraded mode, where each responsibility lives. |
 | [selection-model.md](selection-model.md) | The "what to show" value system: source pools, temporal clustering, spread-weighted album sampling. Ported from the AerialViews fork. |
 | [immich-integration.md](immich-integration.md) | Reading Immich: the DB-first path, the HTTP API fallback, Immich v3 API quirks, schema-guard requirements, least-privilege access. |

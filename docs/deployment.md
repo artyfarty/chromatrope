@@ -7,6 +7,10 @@ how to actually stand it up.
 Files live in [`deploy/`](../deploy): its own compose project, deliberately not an edit to Immich's
 own compose file, which is upstream-managed.
 
+**Standing it up for the first time is [installation.md](installation.md)** — the linear
+walkthrough, including the database role and the television. This page is the reference underneath
+it: what it needs and why, the traps, and measured numbers.
+
 ## What it needs from the host
 
 | | Why | Access |
