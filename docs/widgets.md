@@ -233,6 +233,30 @@ keeps its own cursor, seeded by matching the light's current colour against what
 make it. Stepping right therefore starts from what you are looking at rather than from whatever
 happens to be first in the list.
 
+#### A choice outranks appearance for nine seconds
+
+Matching by appearance is the right way to *seed* a cursor and the wrong way to keep one, because
+there is a window after every press in which the lamp looks like no scene at all: the command is
+still in the 450 ms debounce, then in flight, then the bulb is fading, and the brain's confirming
+poll fires 700 ms after the call with an ordinary poll up to five seconds behind that. Match
+appearance during that and it lands on some third scene.
+
+Which is what it did. The symptom, from a sofa: press for scene three, watch the tile settle on
+three, then watch the lamp arrive at four a moment later and the tile agree with it. Two faults, one
+cause — the cursor was thrown away on the very first repaint after the press, so the tile named a
+neighbour, and the *next* press stepped from that neighbour and activated the one after it.
+
+So a scene somebody has just stepped onto is held for nine seconds regardless of what the lamp looks
+like, and only then goes back to being kept while it still matches. Being generous costs a scene
+changed from a phone mid-window showing up late; being mean costs the tile naming a scene nobody
+pressed. A command that comes back as an error drops the hold at once — there is nothing left to
+believe — and toggling the light off drops it too, or a tile held from an earlier press draws a lit
+bulb over a lamp somebody has just switched off.
+
+The optimistic overlay a press lays over the tile has to be a *whole* scene, brightness included.
+Leaving one field at whatever the lamp currently reports makes the overlaid tile a picture of no
+scene at all — and the next press reads the tile, not the lamp.
+
 Activating a scene is the one command whose target is not the widget's own entity, so it is bounded
 separately: only a scene the light is actually part of. Offering scenes on a widget must not become a
 way to run any scene in the house.

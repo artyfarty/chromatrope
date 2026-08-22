@@ -178,13 +178,20 @@ the batches every screen is holding are re-drawn rather than playing out a photo
 just thrown away.
 
 `GET /api/verdicts[?verdict=like]` — what has been said, newest first, with enough of each
-photograph to recognise it and a link into Immich. Assets that have since left the pool are listed
-and marked `in_pool: false`: somebody wanting to find and clear one is exactly the person who cannot
-find it any other way.
+photograph to recognise it. Assets that have since left the pool are listed and marked
+`in_pool: false`: somebody wanting to find and clear one is exactly the person who cannot find it any
+other way.
+
+No link per item. Every card in the console opens the photograph in Immich, and that address comes
+from the single endpoint below rather than being repeated on every row — building the same URL in two
+places is how it came to be built in neither.
 
 `GET /api/immich`, `PUT /api/immich` — where **a browser** reaches Immich, which is not necessarily
 where the brain does. A sidecar talks to the database and the disk and may never have been told a URL
-at all, so this is stored separately from `immich.api.base_url` and falls back to it.
+at all, so this is stored separately from `immich.api.base_url` and falls back to it. When even that
+is empty the console guesses `<this page's host>:2283` — Immich's default port on the machine the
+console is being served from, which is where it is in nearly every one of these installations — and
+says on the page that it is guessing.
 
 ## The filmstrip
 

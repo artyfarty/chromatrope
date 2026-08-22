@@ -51,8 +51,10 @@ func (s *Server) setVerdict(w http.ResponseWriter, r *http.Request) {
 	ok(w, map[string]any{"asset_id": body.AssetID, "verdict": body.Verdict})
 }
 
-// verdicts lists what has been said, with enough of each photograph to recognise it and a way
-// through to Immich, where something can actually be done about it.
+// verdicts lists what has been said, with enough of each photograph to recognise it. Where a card
+// links to — Immich, where something can actually be done about it — is composed by the console
+// from the one address in `GET /api/immich`, rather than repeated per item here: the same link built
+// in two places is how it came to be built in neither.
 func (s *Server) verdicts(w http.ResponseWriter, r *http.Request) {
 	kind := r.URL.Query().Get("verdict")
 	switch kind {
@@ -81,7 +83,6 @@ func (s *Server) verdicts(w http.ResponseWriter, r *http.Request) {
 		byID[assets[i].ID] = i
 	}
 
-	base := s.immichLink()
 	out := make([]map[string]any, 0, len(recorded))
 	for _, v := range recorded {
 		item := map[string]any{
@@ -91,9 +92,6 @@ func (s *Server) verdicts(w http.ResponseWriter, r *http.Request) {
 			"at":        v.At,
 			"thumbnail": "/media/" + v.AssetID + "?size=thumbnail",
 			"in_pool":   false,
-		}
-		if base != "" {
-			item["immich"] = base + "/photos/" + v.AssetID
 		}
 		if i, found := byID[v.AssetID]; found {
 			a := assets[i]

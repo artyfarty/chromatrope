@@ -10,6 +10,21 @@ what the thing actually draws rather than a mock-up of it.
 
 It serves the brain's embedded web assets straight off disk, so editing the player and re-shooting
 are the same loop. See shoot.py for the camera.
+
+It is also where the player gets held still. A fake brain that answers instantly, a coin that always
+lands the same way and a way to press buttons is most of what a check needs, and none of it involves
+a television, a Home Assistant or anybody's photographs. Query parameters, on either document:
+
+    scene=<name>   which photographs the plan opens with — see SCENES
+    lamp=whites    pose the light widget's scenes; see WHITE_SCENES for what that is for
+    press=<ms:key,…>   virtual milliseconds, then a remote key
+    tab=<name>     which console tab to open on
+    signin         fill the login form and submit it
+    seek/settle/hold   where in the slot to photograph — see DEMO_JS
+
+Every widget command the player sends is written to `document.body.dataset.sent`, so a run under
+`chrome --dump-dom` shows what a tile *said* and what it *sent* side by side. Those are two different
+facts, and a check that reads only the screen cannot see them disagree.
 """
 
 import argparse
@@ -185,8 +200,34 @@ def frame(scene: str = ""):
     return settings
 
 
-def widgets():
+# A lamp whose scenes are all the same colour at different levels — the Hue white presets, near
+# enough. Not what the documentation photographs; what a check poses the lamp as.
+#
+# Colour alone cannot tell these four apart, so brightness is the only thing that can, and that makes
+# this the shape of scene set that catches a frame overlaying half a scene onto a tile: the press
+# says "this colour" and leaves the level at whatever the lamp is doing, and the nearest match to
+# that half-and-half is the scene the lamp is *leaving*. The tile then names one scene while the
+# command activates another, which is exactly the fault this was written to hold still.
+WHITE_SCENES = [
+    {"entity": "scene.kitchen_concentrate", "name": "Concentrate", "turns_on": True,
+     "colour": "#fff3e0", "brightness": 100},
+    {"entity": "scene.kitchen_energize", "name": "Energize", "turns_on": True,
+     "colour": "#f2f6ff", "brightness": 100},
+    {"entity": "scene.kitchen_read", "name": "Read", "turns_on": True,
+     "colour": "#ffe4c4", "brightness": 80},
+    {"entity": "scene.kitchen_relax", "name": "Relax", "turns_on": True,
+     "colour": "#ffd39b", "brightness": 40},
+]
+
+
+def widgets(lamp: str = ""):
     """What a house looks like from the brain. Invented, and obviously so."""
+    if lamp == "whites":
+        out = widgets()
+        tile = out["tiles"]["light.kitchen"]
+        tile["scenes"] = WHITE_SCENES
+        tile["colour"], tile["brightness"] = "#ffd39b", 40   # sitting on Relax
+        return out
     return {
         "configured": True,
         "tiles": {
@@ -214,6 +255,18 @@ def widgets():
             },
         },
     }
+
+
+def verdicts():
+    """A few opinions from the sofa, so the tab that lists them has something in it."""
+    said = list(PHOTOS)[:4]
+    return [
+        {"asset_id": photo_id, "verdict": "dislike" if i % 2 else "like",
+         "device": "living-room", "at": f"2026-08-2{i}T21:40:00+03:00",
+         "thumbnail": f"/media/{photo_id}?size=thumbnail", "in_pool": i != 3,
+         "city": PHOTOS[photo_id]["city"], "country": PHOTOS[photo_id]["country"]}
+        for i, photo_id in enumerate(said)
+    ]
 
 
 def strip(source_key: str, asset_id: str):
@@ -303,10 +356,12 @@ ROUTES = {
     "/api/people": lambda q: people(),
     "/api/settings": lambda q: settings(),
     "/api/frame": lambda q: frame(),
-    "/api/widgets": lambda q: widgets(),
-    "/api/verdicts": lambda q: [],
+    "/api/widgets": lambda q: widgets(q.get("lamp", "")),
+    "/api/verdicts": lambda q: verdicts(),
     "/api/users": lambda q: [{"id": "u1", "name": "you", "email": "", "admin": True}],
-    "/api/immich": lambda q: {"url": ""},
+    # Nothing configured, which is the interesting case: it is what a sidecar beside Immich looks
+    # like out of the box, and the case in which the cards used to be inert.
+    "/api/immich": lambda q: {"public_url": ""},
     "/api/hass": lambda q: {"url": "http://home-assistant.invalid:8123", "has_token": True,
                             "reachable": True},
     "/api/hass/entities": lambda q: [],
@@ -472,6 +527,15 @@ DEMO_JS = r"""
         }, seek !== null ? 2000 : Number(settle));
     }
 
+    // Which console tab to open on. The console remembers the last one in localStorage, which a
+    // fresh headless profile never has, so without this every shot of the console is of Preview.
+    const tab = args.get('tab');
+    if (tab) {
+        window.addEventListener('load', () => setTimeout(() => {
+            if (window.selectTab) selectTab(tab); else console.log('DEMO no tabs on the page');
+        }, 300));
+    }
+
     // Types into the login form and presses the button, so that the console's own door can be
     // exercised by a camera that has no hands.
     if (args.has('signin')) {
@@ -487,19 +551,27 @@ DEMO_JS = r"""
         }, 800));
     }
 
-    // The plan is asked for by path, so the scene has to travel with it.
-    const scene = args.get('scene');
-    if (scene) {
-        // Bound, because fetch called with the wrong `this` is an illegal invocation and the
-        // player's only symptom would be a black rectangle.
-        const original = window.fetch.bind(window);
-        window.fetch = (input, init) => {
-            if (typeof input === 'string' && input.startsWith('/api/')) {
-                input += (input.includes('?') ? '&' : '?') + 'scene=' + encodeURIComponent(scene);
-            }
-            return original(input, init);
-        };
-    }
+    // Bound, because fetch called with the wrong `this` is an illegal invocation and the player's
+    // only symptom would be a black rectangle.
+    const original = window.fetch.bind(window);
+    // Both are asked for by path, so they have to travel with the request: which photographs the
+    // plan opens with, and how the lamp is posed.
+    const pose = ['scene', 'lamp'].filter((k) => args.get(k))
+        .map((k) => k + '=' + encodeURIComponent(args.get(k))).join('&');
+    window.fetch = (input, init) => {
+        // Every widget command the player sends, written where --dump-dom will show it. What a tile
+        // *says* and what it *sends* are two different facts, and the whole class of bug here is
+        // them disagreeing — so a check that reads only the screen cannot see it.
+        if (typeof input === 'string' && input === '/api/widgets/command') {
+            const body = JSON.parse((init && init.body) || '{}');
+            const sent = document.body.dataset.sent || '';
+            document.body.dataset.sent = sent + (sent ? ',' : '') + (body.mode || body.action);
+        }
+        if (pose && typeof input === 'string' && input.startsWith('/api/')) {
+            input += (input.includes('?') ? '&' : '?') + pose;
+        }
+        return original(input, init);
+    };
 })();
 """
 

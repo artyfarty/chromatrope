@@ -18,7 +18,8 @@ const frame = {
 	// The two things that can be modal over the photograph.
 	menu: null, strip: null,
 	// Where each light's scene cursor is sitting. Home Assistant does not record which scene is
-	// active, so this is the frame's own memory of where somebody has stepped to.
+	// active, so this is the frame's own memory of where somebody has stepped to: entity ->
+	// { at, until }, where `until` is how long that memory outranks what the lamp looks like.
 	scenes: {},
 	interactive: false, focus: null, idle: null,
 	// Until when to ignore a re-plan announcement, because this screen caused it.
@@ -772,7 +773,7 @@ function optimistic(entity, patch) {
 // Holding a direction on a remote produces a stream of presses. Sending one service call per press
 // would have the display fighting each echo on the way back, so the presses accumulate locally and
 // one call goes out when they stop.
-function queueCommand(entity, command, delay = 450) {
+function queueCommand(entity, command, delay = 450, onFail = null) {
 	clearTimeout((frame.commands[entity] || {}).timer);
 	frame.commands[entity] = {
 		timer: setTimeout(async () => {
@@ -785,6 +786,7 @@ function queueCommand(entity, command, delay = 450) {
 			} catch (err) {
 				// Nothing to show on a photo frame; the optimistic value expiring is the message.
 				console.warn('widget command failed', err);
+				if (onFail) onFail(err);
 			}
 		}, delay),
 	};
@@ -987,12 +989,25 @@ function cycle(w, t, options, current, direction, apply) {
 // temperature is converted twice on the way. An equality test finds the right scene approximately
 // never, which is how a tile ends up opening on "everything off" while the lamp is plainly lit.
 function sceneCursor(t) {
-	// The cursor is only kept while the light still looks like the scene it points at. Somebody
-	// activating a scene from their phone, or a schedule doing it at dusk, has to move the tile too
-	// — a frame confidently naming a scene that was replaced ten minutes ago is worse than one that
-	// shows nothing, because it looks authoritative.
 	const held = frame.scenes[t.entity];
-	if (held !== undefined && held < t.scenes.length && looksLike(t.scenes[held], t)) return held;
+	if (held && held.at < t.scenes.length) {
+		// Somebody has just stepped here and the room has not finished agreeing yet. For a second or
+		// two after a press the lamp looks like neither the scene it is leaving nor the one it is
+		// going to — the command is still in the debounce, or in flight, or the bulb is mid-fade —
+		// and matching appearance during that window lands on some third scene. So while the window
+		// is open the choice is the answer, full stop.
+		//
+		// This is what the tile hopping about was: the press queued scene three, the very next
+		// repaint matched the half-changed lamp to scene four, and everything after that — the name
+		// on the wall, where the next press stepped from, which scene it then activated — was
+		// computed from a scene nobody had chosen.
+		if (Date.now() < held.until) return held.at;
+		// Settled. Keep it only while the light still looks like it: somebody activating a scene
+		// from their phone, or a schedule doing it at dusk, has to move the tile too. A frame
+		// confidently naming a scene that was replaced ten minutes ago is worse than one that shows
+		// nothing, because it looks authoritative.
+		if (looksLike(t.scenes[held.at], t)) return held.at;
+	}
 	delete frame.scenes[t.entity];
 
 	// The scene that was run most recently and still fits what the lamp is doing. This is the only
@@ -1067,22 +1082,42 @@ function rgbOf(hex) {
 	return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+// How long a scene somebody has just chosen outranks what the lamp looks like.
+//
+// It has to outlast the whole round trip, because every part of it is a moment when the lamp does
+// not look like either scene: the press debounce (450 ms), the service call, the confirming poll the
+// brain fires 700 ms later, the bulb's own fade, and — if that poll caught the fade halfway — the
+// next ordinary poll up to five seconds after it. Nine seconds covers that with room to spare, and
+// the cost of being generous is only that a scene changed from a phone during the window shows up
+// late. The cost of being mean is the tile naming a scene nobody pressed.
+const SCENE_HOLD_MS = 9000;
+
 // The scene applies as you step onto it rather than waiting for a confirming press. Somebody doing
 // this is standing in the room looking at the lamp; the light itself is the preview.
 function stepScene(w, t, direction) {
 	if (!t.scenes || !t.scenes.length) return;
 	const at = (sceneCursor(t) + direction + t.scenes.length) % t.scenes.length;
-	frame.scenes[w.entity] = at;
+	frame.scenes[w.entity] = { at, until: Date.now() + SCENE_HOLD_MS };
 
 	const scene = t.scenes[at];
+	// A whole scene, not half of one. Leaving the brightness at whatever the lamp currently reports
+	// makes the overlaid tile a picture of no scene at all, and the next press — which reads the
+	// tile, not the lamp — then steps from wherever that half-and-half happened to match.
 	optimistic(w.entity, {
 		colour: scene.colour || t.colour,
+		brightness: scene.brightness != null ? scene.brightness : t.brightness,
 		on: scene.turns_on,
 		active: scene.turns_on,
 		status: scene.turns_on ? 'on' : 'off',
 		scene: scene.name,
 	});
-	queueCommand(w.entity, { entity: w.entity, action: 'activate_scene', mode: scene.entity });
+	queueCommand(w.entity, { entity: w.entity, action: 'activate_scene', mode: scene.entity }, 450,
+		// A command that never happened should not go on being believed for the rest of the window
+		// — unless somebody has stepped on since, in which case this failure is about a scene the
+		// tile has already left and forgetting the newer choice would be the same bug again.
+		() => {
+			if ((frame.scenes[w.entity] || {}).at === at) delete frame.scenes[w.entity];
+		});
 }
 
 function toggleFocused() {
@@ -1100,6 +1135,10 @@ function toggleFocused() {
 	} else {
 		const on = !t.on;
 		optimistic(w.entity, { on, active: on, status: on ? 'on' : 'off' });
+		// Switching the lamp is not stepping through its scenes, so the frame stops asserting which
+		// scene it is in. Otherwise a tile held from an earlier press draws a lit bulb over a lamp
+		// somebody has just turned off.
+		delete frame.scenes[w.entity];
 	}
 	// A toggle is one press with one meaning, so it goes out at once rather than being debounced
 	// like a value somebody is dialling in.

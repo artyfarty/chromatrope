@@ -935,12 +935,27 @@ function onFaceEdit(e) {
 document.addEventListener('input', onFaceEdit);
 document.addEventListener('change', onFaceEdit);
 
+// Where *this browser* reaches Immich. Not where the brain does: a sidecar talks to the database
+// and the disk and is routinely never told a URL at all, which is how these cards came to be
+// clickable-looking and inert.
+//
+// So when nothing is known, guess — the console is being served from the machine Immich runs on in
+// the overwhelming majority of these installations, and 2283 is Immich's own default port. A guess
+// that is usually right and is spelled out in the field above beats a card that does nothing and
+// does not say why.
+const IMMICH_DEFAULT_PORT = 2283;
+
+function immichGuess() {
+	return `${location.protocol}//${location.hostname}:${IMMICH_DEFAULT_PORT}`;
+}
+
 // What somebody said about a photograph from the sofa. Two lists rather than one: they are answers
 // to different questions — "what did I throw out, and should any of it go back" against "what am I
 // pleased to see" — and a single mixed list answers neither.
 async function showVerdicts() {
 	const all = await api('/api/verdicts');
-	const link = (await api('/api/immich')).public_url || '';
+	const known = (await api('/api/immich')).public_url || '';
+	const link = known || immichGuess();
 	const binned = all.filter((v) => v.verdict === 'dislike');
 	const kept = all.filter((v) => v.verdict === 'like');
 
@@ -954,12 +969,12 @@ async function showVerdicts() {
 				<div class="sub"><span>${escapeHTML(String(v.at).slice(0, 10))}</span>
 					<span>${escapeHTML([v.city, v.country].filter(Boolean).join(', '))}</span></div>
 			</div>`;
-		// Straight through to Immich, because the useful next step for a binned photograph is almost
-		// always something only Immich can do: archive it, delete it, fix its date.
-		return v.immich
-			? `<a class="card" href="${v.immich}" target="_blank" rel="noreferrer"
-			      data-verdict-card="${v.asset_id}">${inner}</a>`
-			: `<div class="card" data-verdict-card="${v.asset_id}">${inner}</div>`;
+		// Straight through to Immich, because the useful next step for a photograph somebody has an
+		// opinion about is almost always something only Immich can do: archive it, delete it, fix
+		// its date, find the rest of the roll it came from.
+		return `<a class="card" href="${escapeHTML(link)}/photos/${escapeHTML(v.asset_id)}"
+		           target="_blank" rel="noreferrer"
+		           data-verdict-card="${escapeHTML(v.asset_id)}">${inner}</a>`;
 	};
 
 	const section = (title, list, note) => `
@@ -972,14 +987,16 @@ async function showVerdicts() {
 			<div class="fields">
 				<label>
 					<div class="label-row"><span>Immich address, for the links below</span></div>
-					<input type="text" id="immich-url" placeholder="http://immich.local:2283"
-					       value="${escapeHTML(link)}">
+					<input type="text" id="immich-url" placeholder="${escapeHTML(immichGuess())}"
+					       value="${escapeHTML(known)}">
 				</label>
 				<button id="immich-save">Save</button>
 			</div>
-			<div class="hint">Where <em>your browser</em> reaches Immich, which is not necessarily
-			where the brain does — a sidecar talks to the database and the disk and may never have
-			been told a URL at all.</div>
+			<div class="hint">Every photograph below opens in Immich in a new tab. This is where
+			<em>your browser</em> reaches it, which is not necessarily where the brain does — a
+			sidecar talks to the database and the disk and may never have been told a URL at all.
+			${known ? '' : `Nothing set, so the cards go to <code>${escapeHTML(link)}</code>,
+			guessed from this page's own address.`}</div>
 		</div>
 		${section('Binned', binned,
 			'Nothing thrown out yet. Press OK on a photograph you would rather not see again.')}
