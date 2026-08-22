@@ -9,7 +9,7 @@ kept. The widgets have [their own document](widgets.md); this is about the photo
 | --- | --- | --- | --- | --- |
 | ↑ | hand the pad to the widgets | previous tile | previous item | close |
 | ↓ | open the filmstrip | next tile | next item | close |
-| ← → | previous / next photograph | that widget's `arrows` action | — | along the source |
+| ← → | previous / next photograph | that widget's `arrows` action | — (choose a face, in the selector) | along the source |
 | OK | open the menu | on / off | choose | close |
 | Back | leave the screensaver | done | close | close |
 
@@ -33,6 +33,21 @@ it is for.
 Remembered, and nothing else for now. Somebody marking the photographs they are pleased to see is
 building a signal worth having before there is anything to spend it on — and gathering it late means
 gathering it from scratch.
+
+### Never this face
+
+Offered only when Immich has clustered somebody in the photograph — an unrecognised face is a
+rectangle with nobody behind it, and there is nothing to ban.
+
+Choosing which one needs a selector, because a photograph usually has more than one person in it and
+"which of them" cannot be a list item. Each person is ringed **where they actually are in the
+picture**, biggest first, because the person a photograph is *of* is the one to reach for and because
+choosing should be looking rather than matching names to faces. On a pair of portraits the rings
+span both halves.
+
+It writes a zero into the same `face_weights` map the console's Faces tab edits — one place the
+answer lives, and a ban from either end is the same zero. See
+[selection-model.md](selection-model.md) for what the number does.
 
 ### Never again
 

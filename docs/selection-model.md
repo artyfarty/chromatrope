@@ -179,3 +179,60 @@ The brain owns playback history, so:
   apart;
 - the TV reports what it actually displayed (a slot may be skipped by the user), so history reflects
   reality rather than intent.
+
+## Who is in the photograph
+
+Somebody photographed two thousand times and somebody photographed forty are not equally likely to
+come up, and left alone the wall becomes a portrait of whoever holds the camera least. On the
+reference library: 2341 faces for the most-photographed person against 370 for the twelfth.
+
+Two knobs, the same pair the albums have — arithmetic underneath, a person overruling it on top:
+
+- **`face_balance`** (0…1) is inverse frequency with an exponent. 0 leaves the draw alone; 1 makes
+  appearances fully inverse to how common somebody is.
+- **`face_weights`** is a multiplier per Immich person id, where **0 means never**. A ban being the
+  bottom of a scale rather than a separate list means there is one mechanism to understand and one
+  place to look — the console's Faces tab, or the action menu on the frame.
+
+### Three decisions worth keeping
+
+**Measured against the typical person, not the rarest.** Against the rarest, everybody else looks
+like they should almost never appear and the wall fills with whoever happens to have been
+photographed once. The median is the reference.
+
+**The least damped person in a photograph decides.** The alternative — the most damped, or the
+product of all of them — punishes a group photograph for containing somebody common, when a group
+photograph is exactly how a rare face gets its airtime.
+
+**A photograph of nobody is worth the average of the ones with somebody.** This one was a bug first.
+Rejection sampling can only ever *reduce* a candidate's chances, so damping the common faces while
+leaving landscapes at certainty does not rebalance the people — it quietly empties the wall of them.
+Measured across 300 slots on the real library, before the fix:
+
+| `face_balance` | slots with people | distinct people | top person's share |
+| ---: | ---: | ---: | ---: |
+| 0 | 73 | 8 | 30.3 % |
+| 0.5 | **31** | 8 | 25.8 % |
+
+The wrong result twice over: fewer people, and still the same few of them. Damping the faceless
+photographs by the same average keeps the ratio where it was, and the setting then does only the
+thing it is named after:
+
+| `face_balance` | slots with people | distinct people | top person's share |
+| ---: | ---: | ---: | ---: |
+| 0 | 73 | 8 | 30.3 % |
+| 0.4 | 70 | 13 | 19.2 % |
+| 0.7 | 72 | 13 | 23.1 % |
+| 1.0 | 62 | 14 | 17.1 % |
+
+### Applied as rejection sampling, not as a bucket weight
+
+A person appears across every album, and a bucket weight is about the album. Folding a per-asset
+opinion into the bucket weights would quietly change how often each *source* comes up, which is a
+different setting with a different owner. So it joins the history and similarity vetoes: drawn,
+weighed, and put back with a reason — `AssetWeight` in the sampler's options.
+
+Faces are counted **over the pool**, not the whole library. The number that matters is how often
+somebody would come up on the wall, and a person filling an album nobody selected does not come up
+at all. Which is why the count in the console (404 for the most common) is far below the library
+figure (2341): most of those photographs are in albums that are not selected.

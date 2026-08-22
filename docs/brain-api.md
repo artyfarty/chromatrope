@@ -163,6 +163,20 @@ and it is the only place the burst frames that clustering collapsed into one slo
 window is centred on the asset and clamped at the ends rather than wrapped — an album has a first and
 a last picture.
 
+## People
+
+`GET /api/people` — everybody Immich's face clustering knows, counted **over the current pool** with
+their share of it and their multiplier. `face` is a link to Immich's own crop of their face, served
+from the media volume: a list of names is a list of names, and a list of faces is something a person
+recognises themselves in.
+
+`POST /api/people/weight` — `{"person":"…","weight":0}`. The remote's end of the list the console
+edits; from the sofa the only useful value is zero. Publishes a `selection` event, because who is
+eligible has changed.
+
+Face boxes in the plan carry `person` and `name`, which is what turns a rectangle into something a
+remote can act on.
+
 ## Tuning
 
 `GET /api/settings`, `PUT /api/settings` — the selection knobs, as documented in
