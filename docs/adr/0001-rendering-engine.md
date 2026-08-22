@@ -109,3 +109,23 @@ Two things the spike produced that are worth keeping regardless:
 A primary device where the surface is 4K and the native decode path becomes the bottleneck instead —
 or a WebView that closes a 3.5× gap, which would take a change in the platform rather than in this
 code.
+
+## A later data point: the filmstrip (2026-08-22)
+
+Measured on the same Shield while sweeping the filmstrip, against the idle slideshow in the same
+session. `dumpsys gfxinfo`, 1000–1900 frames each, 16.7 ms budget:
+
+| | median | p90 | p95 | p99 | missed vsync |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| idle slideshow | 18 ms | 20 ms | 26 ms | 125 ms | 7 |
+| sweeping the strip | 18 ms | 24 ms | 53 ms | 150 ms | 7 |
+
+The interesting number is the one that does **not** move. The median is 18 ms whatever the player is
+doing, which is the figure this ADR was decided on — the cost of the web stack itself, not of
+anything drawn on top of it. The strip adds 4 ms at p90 and doubles p95, and that is after the
+obvious work was taken out of the key path (see [on-screen-actions.md](../on-screen-actions.md)):
+the thumbnails are Immich's own 11 kB webp and were never the cost.
+
+So an interaction that feels heavy on this client will keep feeling heavy however carefully it is
+written, because it starts 1.3 budgets behind. Nothing here reopens the decision; it is one more
+measurement pointing the same way.
