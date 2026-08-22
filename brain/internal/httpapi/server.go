@@ -127,6 +127,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/frame", s.getFrame)
 	mux.HandleFunc("PUT /api/frame", s.putFrame)
 	mux.HandleFunc("POST /api/refresh", s.refresh)
+	mux.HandleFunc("POST /api/history/prune", s.pruneHistory)
 	mux.HandleFunc("GET /api/events", s.events)
 
 	mux.HandleFunc("GET /api/widgets", s.widgets)
@@ -366,6 +367,29 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 	}
 	s.events_.publish("selection")
 	ok(w, map[string]any{"refreshed": true})
+}
+
+// pruneHistory forgets what was shown before a point.
+//
+// It exists because history is a veto, and a veto over most of the library leaves the sampler
+// nothing to draw: with 3610 of 5402 assets shown inside the window, nine draws in ten come back
+// vetoed and the batch fills with whatever was least objectionable. That is a state a long day of
+// testing produces, and it is also a state a small library reaches on its own.
+func (s *Server) pruneHistory(w http.ResponseWriter, r *http.Request) {
+	hours := intParam(r, "hours", 0)
+	before := time.Now()
+	if hours > 0 {
+		before = before.Add(-time.Duration(hours) * time.Hour)
+	}
+
+	removed, err := s.hist.Prune(r.Context(), before)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	// What is eligible has changed, and generously so.
+	s.events_.publish("selection")
+	ok(w, map[string]any{"forgotten": removed})
 }
 
 func (s *Server) plan(record bool) http.HandlerFunc {

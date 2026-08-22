@@ -68,6 +68,10 @@ type Options struct {
 	// folding a per-asset opinion into them would quietly change that too.
 	AssetWeight func(immich.Asset) (weight float64, reason string)
 
+	// Exclude is the veto that may not be overruled: a photograph already in this batch, or one
+	// somebody has said never to show. Reject, below, is the one that may.
+	Exclude func(immich.Asset) string
+
 	// Reject vetoes a candidate, returning why — an empty string accepts. Used for playback history
 	// and visual-diversity scoring, both of which need context the sampler has no business knowing
 	// about.
@@ -232,15 +236,26 @@ func (s *Sampler) Next() (Pick, bool) {
 		return Pick{}, false
 	}
 
-	// Rejection sampling: draw, and redraw if the burst came up too recently or a caller's veto
-	// turns it down. Bounded, because on a small library every candidate may legitimately be
-	// objectionable and the show must go on.
+	// Rejection sampling: draw, and redraw when the candidate is objectionable. Bounded, because on
+	// a small library — or one whose history is nearly as long as itself — every candidate may
+	// legitimately be objectionable and the show must go on.
+	//
+	// Which is why the vetoes are of two kinds. A *soft* one says "not now": shown yesterday, looks
+	// like something shown yesterday, damped because that face comes up often. Those can be
+	// overruled when nothing better turns up, and overruling them shows a photograph somebody saw
+	// last week, which is the mildest possible failure.
+	//
+	// A *hard* one says "not this". Already in this batch, thrown out from the sofa, a face
+	// somebody banned. Overruling those is not a compromise, it is the bug: the same photograph
+	// twice in one sitting is far more visible than a repeat from yesterday, and a banned face
+	// appearing because the sampler was having a hard time is simply wrong.
 	const attempts = 12
 	var (
-		pick   Pick
-		passed []Rejection
+		passed   []Rejection
+		fallback *Pick
+		fallKey  string
 	)
-	for i := range attempts {
+	for range attempts {
 		b, ci, ok := s.draw()
 		if !ok {
 			return Pick{}, false
@@ -252,7 +267,7 @@ func (s *Sampler) Next() (Pick, bool) {
 		if s.total > 0 {
 			share = b.Weight / s.total
 		}
-		pick = Pick{
+		pick := Pick{
 			Asset:       cluster.Representative(s.rng),
 			Bucket:      b.Name,
 			BucketKey:   b.Key,
@@ -262,34 +277,70 @@ func (s *Sampler) Next() (Pick, bool) {
 			Share:       share,
 		}
 
-		reason := ""
-		switch {
-		case s.recentSet[key]:
-			reason = "this moment came up a moment ago"
-		case s.opts.Reject != nil:
-			reason = s.opts.Reject(pick.Asset)
+		if reason := s.forbidden(pick.Asset, key); reason != "" {
+			passed = append(passed, Rejection{Bucket: b.Name, Reason: reason})
+			continue
 		}
-		if reason == "" && s.opts.AssetWeight != nil {
-			// Rejection sampling: a weight of 0.3 means this candidate survives three times in ten,
-			// and the retry finds something else the other seven. Over a batch that is the same
-			// thing as a weighting, without disturbing how often each *source* comes up.
-			if weight, why := s.opts.AssetWeight(pick.Asset); weight <= 0 {
-				reason = why
-			} else if weight < 1 && s.rng.Float64() > weight {
-				reason = why
+		if reason := s.discouraged(pick.Asset); reason != "" {
+			passed = append(passed, Rejection{Bucket: b.Name, Reason: reason})
+			// The first thing merely discouraged is what gets shown if nothing better appears.
+			if fallback == nil {
+				held := pick
+				held.Forced = true
+				fallback, fallKey = &held, key
 			}
+			continue
 		}
 
-		last := i == attempts-1
-		if reason == "" || last {
-			pick.Passed = passed
-			pick.Forced = reason != "" && last
-			s.remember(key)
-			return pick, true
-		}
-		passed = append(passed, Rejection{Bucket: b.Name, Reason: reason})
+		pick.Passed = passed
+		s.remember(key)
+		return pick, true
 	}
-	return pick, true
+
+	if fallback != nil {
+		fallback.Passed = passed
+		s.remember(fallKey)
+		return *fallback, true
+	}
+	// Twelve draws and every one of them forbidden. Better a shorter batch than a photograph
+	// somebody has told us never to show.
+	return Pick{}, false
+}
+
+// forbidden is the veto that may not be overruled.
+func (s *Sampler) forbidden(a immich.Asset, clusterKey string) string {
+	if s.recentSet[clusterKey] {
+		return "this moment came up a moment ago"
+	}
+	if s.opts.Exclude != nil {
+		if reason := s.opts.Exclude(a); reason != "" {
+			return reason
+		}
+	}
+	// A weight of zero is somebody saying never, which is a different statement from "less often".
+	if s.opts.AssetWeight != nil {
+		if weight, why := s.opts.AssetWeight(a); weight <= 0 {
+			return why
+		}
+	}
+	return ""
+}
+
+// discouraged is the veto that gives way when nothing better turns up.
+func (s *Sampler) discouraged(a immich.Asset) string {
+	if s.opts.Reject != nil {
+		if reason := s.opts.Reject(a); reason != "" {
+			return reason
+		}
+	}
+	if s.opts.AssetWeight != nil {
+		// Weighing happens here rather than above because it is a matter of degree: a weight of 0.3
+		// means three times in ten, and being turned down is not the same as being forbidden.
+		if weight, why := s.opts.AssetWeight(a); weight < 1 && s.rng.Float64() > weight {
+			return why
+		}
+	}
+	return ""
 }
 
 func (s *Sampler) draw() (Bucket, int, bool) {

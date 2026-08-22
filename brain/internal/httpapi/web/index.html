@@ -226,6 +226,7 @@
 	<div class="actions">
 		<button id="frame-start">▶ Frame preview</button>
 		<button class="ghost" id="refresh">Reload library</button>
+		<button class="ghost" id="forget">Forget history</button>
 		<button id="save" class="clean">Save</button>
 	</div>
 </header>
@@ -738,7 +739,8 @@ async function showPlan() {
 		<div class="diag">
 			<span><b>${d.distinct_sources}</b> sources in ${plan.slots.length} slots</span>
 			<span><b>${d.moments.toLocaleString()}</b> moments from ${d.pool_assets.toLocaleString()} photos</span>
-			<span>vetoed <b>${d.excluded_recent}</b> recent, <b>${d.excluded_similar}</b> look-alikes</span>
+			<span>vetoed <b>${d.excluded_recent}</b> of ${d.pool_assets.toLocaleString()} as recently
+			      shown, <b>${d.excluded_similar}</b> as look-alikes</span>
 			<span>dropped <b>${d.dropped_duplicates}</b> duplicates, <b>${d.dropped_screenshots}</b> screenshots</span>
 			<span><b>${d.paired || 0}</b> paired${d.paired_for_fit
 				? `, <b>${d.paired_for_fit}</b> because one would not have filled the screen` : ''}</span>
@@ -1475,6 +1477,21 @@ $('panel').addEventListener('click', (e) => {
 });
 $('panel').addEventListener('change', onOverlayEdit);
 $('panel').addEventListener('input', onOverlayEdit);
+// History is a veto, and a veto over most of the library leaves the sampler nothing to draw: the
+// batch then fills with whatever was least objectionable, which looks like repetition because it is.
+$('forget').addEventListener('click', async () => {
+	if (!confirm('Forget what has been shown, on every screen? The slideshow will start repeating '
+	           + 'itself less and repeating older photographs more.')) return;
+	$('forget').disabled = true;
+	try {
+		const r = await api('/api/history/prune', { method: 'POST' });
+		notice(`Forgot ${r.forgotten.toLocaleString()} plays.`);
+		await loadStatus();
+		await render();
+	} catch (err) { notice(err.message, true); }
+	finally { $('forget').disabled = false; }
+});
+
 $('refresh').addEventListener('click', async () => {
 	$('refresh').disabled = true;
 	try { await api('/api/refresh', { method: 'POST' }); await loadStatus(); await render(); }

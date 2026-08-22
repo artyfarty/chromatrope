@@ -1,6 +1,7 @@
 package selection
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"regexp"
 	"strconv"
@@ -307,5 +308,69 @@ func album(name string, n, spreadDays int) testAlbum {
 	return testAlbum{
 		meta:   immich.Album{ID: name, Name: name, Assets: n, SpreadDays: spreadDays},
 		assets: assets,
+	}
+}
+
+// A veto that may not be overruled must not be overruled, however hard the sampler is finding it.
+//
+// Forcing a soft veto shows a photograph somebody saw last week, which nobody notices. Forcing a
+// hard one shows the same photograph twice in one sitting, or one somebody has thrown out — which
+// is not a compromise, it is the bug.
+func TestHardVetoesAreNeverForced(t *testing.T) {
+	assets := make([]immich.Asset, 0, 60)
+	base := time.Date(2024, 3, 1, 12, 0, 0, 0, time.UTC)
+	for i := range 60 {
+		assets = append(assets, immich.Asset{
+			ID:      fmt.Sprintf("a%02d", i),
+			TakenAt: base.Add(time.Duration(i) * 48 * time.Hour),
+			Width:   4000, Height: 3000,
+			AlbumIDs: []string{"album"},
+			Pools:    []immich.Pool{immich.PoolAlbum},
+		})
+	}
+	albums := []immich.Album{{ID: "album", Name: "Album", Assets: len(assets)}}
+
+	banned := map[string]bool{"a07": true}
+	drawn := map[string]bool{}
+
+	opts := Options{BurstGap: time.Hour, SizeExponent: 0.5}
+	opts.Exclude = func(a immich.Asset) string {
+		switch {
+		case drawn[a.ID]:
+			return "already in this plan"
+		case banned[a.ID]:
+			return "thrown out"
+		}
+		return ""
+	}
+	// Everything is discouraged, which is the state a library gets into once its history is nearly
+	// as long as itself — and the state in which forcing used to start repeating.
+	opts.Reject = func(immich.Asset) string { return "shown recently" }
+
+	s := NewSampler(assets, albums, opts, rand.New(rand.NewPCG(4, 5)))
+	seen := map[string]int{}
+	forced := 0
+	for range 40 {
+		pick, ok := s.Next()
+		if !ok {
+			break
+		}
+		if pick.Forced {
+			forced++
+		}
+		seen[pick.Asset.ID]++
+		drawn[pick.Asset.ID] = true
+	}
+
+	if forced == 0 {
+		t.Fatal("this pool is meant to be entirely discouraged; nothing was forced, so the test is not testing anything")
+	}
+	for id, n := range seen {
+		if n > 1 {
+			t.Errorf("%s was drawn %d times in one batch", id, n)
+		}
+	}
+	if seen["a07"] > 0 {
+		t.Error("a photograph thrown out was shown anyway")
 	}
 }

@@ -535,14 +535,23 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 			sel.FaceWeights, sel.FaceBalance, faceless)
 		sopts.AssetWeight = balance.Of
 	}
-	sopts.Reject = func(a immich.Asset) string {
+	// Two kinds of veto. These are the ones that may not be overruled however hard the sampler is
+	// finding it: the same photograph twice in one sitting is far more visible than a repeat from
+	// yesterday, and a photograph somebody threw out should stay thrown out.
+	sopts.Exclude = func(a immich.Asset) string {
 		switch {
-		case disliked[a.ID]:
-			// Not "not this time" like the others — this one never comes back, and the sampler will
-			// keep offering it until somebody removes the verdict.
-			return "thrown out from the frame"
 		case drawnNow[a.ID]:
 			return "already in this plan"
+		case disliked[a.ID]:
+			return "thrown out from the frame"
+		default:
+			return ""
+		}
+	}
+	// And these are the ones that give way when nothing better turns up. Showing something from
+	// last week is the mildest possible failure.
+	sopts.Reject = func(a immich.Asset) string {
+		switch {
 		case recent[a.ID]:
 			return "shown within the history window"
 		case similar[a.ID]:
