@@ -314,9 +314,16 @@ func (s *Store) Pool(ctx context.Context, spec immich.PoolSpec) ([]immich.Asset,
 
 	if spec.Recent > 0 {
 		p := &params{}
+		// Capture date by default. On a bulk-imported library every asset shares an import date, so
+		// ordering by it returns a slice of import order rather than anything anybody would call
+		// recent — which is how a photograph from 2016 turns up in "the 200 newest".
+		order := `a."localDateTime"`
+		if spec.RecentByAdded {
+			order = `a."createdAt"`
+		}
 		sql := `SELECT a.id::text FROM asset a
 		        WHERE ` + playable + typeFilter + ownedBy(p) + `
-		        ORDER BY a."createdAt" DESC
+		        ORDER BY ` + order + ` DESC
 		        LIMIT ` + p.add(spec.Recent)
 		if err := collect(immich.PoolRecent, sql, p.args...); err != nil {
 			return nil, err

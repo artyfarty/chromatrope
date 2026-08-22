@@ -26,7 +26,15 @@ them rather than concatenating them:
 - **Favorites** — up to N favourited assets.
 - **Rated** — assets at configured star ratings.
 - **Random** — N random assets.
-- **Recent** — the N most recently added assets.
+- **Recent** — the N most recent assets, measured by **capture date** by default. Measuring by when
+  Immich learned of an asset is right for a library that grows by phone sync and meaningless for one
+  that was bulk-imported: in the reference library every one of its 42 562 photographs shares a
+  single import year, so "recently added" returned a slice of import order — which is how a
+  photograph from 2016 appeared among "the 200 newest".
+
+Archived, hidden and locked assets never enter any pool: the eligibility filter keeps only Immich's
+`timeline` visibility, which in the reference library excludes 425 assets the owner deliberately put
+out of sight.
 
 Per-asset **album attribution** must survive into the render plan: it feeds both the on-screen
 source label and the album-weighted sampling below.

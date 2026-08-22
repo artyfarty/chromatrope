@@ -57,8 +57,11 @@ type PoolSpec struct {
 	Favorites bool
 	// MinRating includes assets at or above this star rating. Zero disables the pool.
 	MinRating int
-	// Recent includes the N most recently added assets. Zero disables the pool.
+	// Recent includes the N most recent assets. Zero disables the pool.
 	Recent int
+	// RecentByAdded measures recency by when Immich learned of an asset rather than by when it was
+	// taken.
+	RecentByAdded bool
 
 	// IncludeVideos keeps videos in the set. The product is stills-first, so this defaults off.
 	IncludeVideos bool

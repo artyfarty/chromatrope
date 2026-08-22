@@ -267,8 +267,14 @@
 				<input type="range" id="min_rating" min="1" max="5" step="1">
 			</label>
 			<label>
-				<div class="label-row"><span>Recent uploads</span><span id="recent-v"></span></div>
+				<div class="label-row"><span>Recent photos</span><span id="recent-v"></span></div>
 				<input type="range" id="recent" min="0" max="2000" step="50">
+				<select id="recent_by" style="margin-top:6px">
+					<option value="taken">newest by capture date</option>
+					<option value="added">newest by when it was added</option>
+				</select>
+				<div class="hint">A bulk-imported library shares one import date, so "added" is a
+				slice of import order there.</div>
 			</label>
 		</section>
 
@@ -504,6 +510,7 @@ function readSettings() {
 	s.sources.use_albums = $('use_albums').checked;
 	s.sources.favorites = $('favorites').checked;
 	s.sources.rated = $('rated').checked;
+	s.sources.recent_by = $('recent_by').value;
 	s.sources.exclude_duplicates = $('exclude_duplicates').checked;
 	s.sources.exclude_screenshots = $('exclude_screenshots').checked;
 	// An empty list means "every album", which is also what the picker shows when nothing has been
@@ -530,6 +537,7 @@ function writeSettings(s) {
 	$('use_albums').checked = s.sources.use_albums !== false;
 	$('favorites').checked = !!s.sources.favorites;
 	$('rated').checked = !!s.sources.rated;
+	$('recent_by').value = s.sources.recent_by || 'taken';
 	$('exclude_duplicates').checked = s.sources.exclude_duplicates !== false;
 	$('exclude_screenshots').checked = s.sources.exclude_screenshots !== false;
 	const chosen = (s.sources.album_ids || []).length;

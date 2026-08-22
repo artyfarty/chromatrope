@@ -68,8 +68,13 @@ type Sources struct {
 	Rated bool `yaml:"rated" json:"rated"`
 	// MinRating is the star rating that qualifies, when the pool is on.
 	MinRating int `yaml:"min_rating" json:"min_rating"`
-	// Recent includes the N most recently added assets; 0 disables the pool.
+	// Recent includes the N most recent assets; 0 disables the pool.
 	Recent int `yaml:"recent" json:"recent"`
+	// RecentBy decides what "recent" measures: "taken" (capture date) or "added" (when Immich
+	// learned of it). Added is the right answer for a library that grows by phone sync, and
+	// meaningless for one that was bulk-imported — where every asset was added on the same day and
+	// the pool becomes a slice of import order.
+	RecentBy string `yaml:"recent_by" json:"recent_by"`
 
 	IncludeVideos bool `yaml:"include_videos" json:"include_videos"`
 
@@ -383,6 +388,9 @@ func (c *Config) applyDefaults() {
 		// A fresh install with nothing chosen yet: every album, plus a modest tail of recent
 		// uploads so a new photo appears without anyone curating anything.
 		s.Sources.Recent = 500
+	}
+	if s.Sources.RecentBy != "added" {
+		s.Sources.RecentBy = "taken"
 	}
 	if s.Sources.MinRating == 0 {
 		s.Sources.MinRating = 5

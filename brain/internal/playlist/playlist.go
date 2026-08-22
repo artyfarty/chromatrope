@@ -204,6 +204,7 @@ func (p *Planner) Library(ctx context.Context) ([]immich.Album, []immich.Asset, 
 		Favorites:       src.Favorites,
 		MinRating:       ratingThreshold(src),
 		Recent:          src.Recent,
+		RecentByAdded:   src.RecentBy == "added",
 		IncludeVideos:   src.IncludeVideos,
 	})
 	if err != nil {
