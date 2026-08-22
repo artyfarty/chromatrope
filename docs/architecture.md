@@ -60,10 +60,11 @@ The NAS reboots, gets upgraded, and occasionally breaks. The TV must therefore:
 The television client ([tv-client.md](tv-client.md)) is a shell around a renderer: dream service,
 activity, remote control, and one configured URL. It holds no credentials.
 
-The renderer inside it is currently the brain's own web player, which is also what the console
-previews with — one implementation, developed in a browser and measured on the device. The native
-renderer is the destination and the reason [adr/0001](adr/0001-rendering-engine.md) exists; the
-measurement that settles the timing is recorded there.
+The renderer inside it is the brain's own web player, which is also what the console previews with —
+one implementation, developed in a browser and measured on the device. Beside it the app carries a
+**reduced native fallback** for hardware that cannot run a WebView doing this, and the brain says
+which a screen should use. Which is the product and which is the escape hatch was argued twice and
+settled in [adr/0001](adr/0001-rendering-engine.md), along with the device measurements.
 
 ## Deployment shape
 

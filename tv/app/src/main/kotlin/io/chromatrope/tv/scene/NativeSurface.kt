@@ -12,19 +12,18 @@ import io.chromatrope.tv.Config
 import io.chromatrope.tv.FrameSurface
 
 /**
- * The native renderer.
+ * The fallback renderer: the scene drawn by this application rather than by a WebView.
  *
- * The scene, drawn by this application rather than by a WebView. It exists for portability: the web
- * player is measured at eighteen milliseconds a frame on a Shield against a sixteen-millisecond
- * budget, which is fine to look at on that hardware and is not available at all on cheaper sticks.
- * See docs/adr/0001-rendering-engine.md for the numbers and docs/tv-client.md for what this one
- * leaves out.
+ * Not the destination and not an improvement — the web player is the renderer, and this is what a
+ * screen gets when it cannot run one. The web player is measured at eighteen milliseconds a frame
+ * on a Shield against a sixteen-millisecond budget, which is fine to look at on that hardware and is
+ * not available at all on cheaper sticks. See docs/adr/0001-rendering-engine.md.
  *
- * It is deliberately the smaller renderer. No Home Assistant tiles, no Grafana panels, no filmstrip
- * and no face picker: those are most of the weight and all of the difficulty, and a renderer that
- * runs everywhere is worth more than a second complete one. What it does draw — the pan, the pair,
- * the backdrop, the caption — is the same arithmetic the browser player uses, so the two look like
- * each other rather than like two people's idea of a photo frame.
+ * So it is deliberately, permanently the smaller one. No Home Assistant tiles, no Grafana panels, no
+ * filmstrip and no face picker: those are most of the weight and all of the difficulty, and a second
+ * complete renderer would cost twice to build and twice to change forever after. What it does draw —
+ * the pan, the pair, the backdrop, the caption — is the same arithmetic the browser player uses, so
+ * a screen that has fallen back still looks like the others rather than like a different product.
  *
  * @param onEngine what the brain says should be drawing this frame, reported as soon as a plan or a
  *   settings change says so. This renderer cannot become the other one; its host can.

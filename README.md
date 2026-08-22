@@ -80,21 +80,22 @@ anything else — only to the brain.
 - **Thumbhash placeholders**, so a cold start paints something plausible before any image arrives.
 - **EXIF orientation repaired** on the way past, not on the playback path.
 
-### Two renderers, chosen from the brain
+### A fallback renderer, for screens the player is too heavy for
 
-The television can draw the frame either way, and one setting in the console decides which:
+The player is a web page, which is why it can be as good as it is: the look is developed and argued
+over in a browser, and a new one reaches every screen in the house the moment the brain restarts. It
+costs about 18 ms a frame on a Shield against a 16.7 ms budget — fine to look at there, and more
+than some hardware has.
 
-- **web** — the player embedded in the brain, in a WebView. The design surface: the look is
-  developed and argued over in a browser, and a new one reaches every screen in the house the moment
-  the brain restarts. It costs about 18 ms a frame on a Shield against a 16.7 ms budget — fine to
-  look at, and more than some hardware has.
-- **native** — the app drawing the scene itself, with no dependencies at all. For screens a WebView
-  is too heavy for. Deliberately the smaller of the two: photographs, pairs, the pan, the backdrop,
-  the caption, the clock — no Home Assistant tiles, no Grafana panels, no filmstrip. The console
-  marks the widgets it will not draw rather than letting them quietly fail to appear.
+So the television app also carries a **native renderer**, drawing the scene itself with no
+dependencies at all, and one setting in the brain says which a screen should use. It is deliberately
+and permanently the smaller of the two — photographs, pairs, the pan, the backdrop, the caption, the
+clock, and no Home Assistant tiles, Grafana panels or filmstrip — because a second *complete*
+renderer costs twice to build and twice to change forever after. The console marks the widgets it
+will not draw rather than letting them quietly fail to appear.
 
-The two agree because they run the same arithmetic: the pan is a line-for-line port, under test. A
-device in a mixed house can overrule the setting and pin itself.
+Where they overlap they agree: the pan is a line-for-line port, under test. A device in a mixed
+house can overrule the setting and pin itself.
 
 ### From the sofa
 

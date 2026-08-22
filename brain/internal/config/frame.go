@@ -43,16 +43,17 @@ func (f *FaceBias) UnmarshalJSON(b []byte) error {
 type Frame struct {
 	// Engine names which implementation draws the frame, for clients that have a choice:
 	//
-	//	"web"    — the player embedded in this binary, in a WebView
-	//	"native" — the television client's own renderer
+	//	"web"    — the player embedded in this binary, in a WebView. The default and the whole of
+	//	           the product: complete, and deployed by deploying this binary.
+	//	"native" — the television client's own renderer. A reduced fallback for hardware that
+	//	           cannot carry a WebView doing this, with no Home Assistant or Grafana widgets and
+	//	           no filmstrip. See docs/tv-client.md for exactly what it leaves out.
 	//
 	// It lives here rather than on the device because the device is a television: turning it in a
-	// browser and watching the wall change is the only comfortable way to compare them. A browser
-	// ignores it — a browser cannot be anything but the web engine — and a device may pin itself,
-	// which is what a house with a Shield and a Chromecast in it needs.
-	//
-	// The native renderer is deliberately the smaller of the two: no Home Assistant or Grafana
-	// widgets, no filmstrip. See docs/tv-client.md for exactly what it leaves out.
+	// browser and watching the wall change is the only comfortable way to find out whether a
+	// particular screen needs the fallback. A browser ignores it — a browser cannot be anything but
+	// the web engine — and a device may pin itself, which is what a house with a Shield and a
+	// Chromecast in it needs.
 	Engine string `yaml:"engine" json:"engine"`
 
 	// Dwell is how long one slot stays on screen.
@@ -248,17 +249,18 @@ func (f Frame) PairsFromBursts() bool { return f.PairFromBurst == nil || *f.Pair
 // Slots are the four corners a widget can occupy.
 var Slots = []string{"top-left", "top-right", "bottom-left", "bottom-right"}
 
-// Engines are the renderers a client may be asked to use. Web is first because it is the one every
-// client has: a browser has nothing else, and a television falling back to it always works.
+// Engines are the renderers a client may be asked to use. Web is first because it is the default
+// and the only complete one: a browser has nothing else, and a television falling back to it
+// always works.
 var Engines = []string{"web", "native"}
 
 // engineOmits is what each engine does not draw.
 //
-// The native renderer is a smaller thing on purpose — it exists so the frame runs on hardware the
-// WebView is too heavy for, and the widgets that read Home Assistant and Grafana are most of the
-// weight and all of the difficulty. Rather than let a screen silently show four fewer tiles than
-// the console arranged, the brain says which types are going to be dropped, and the console says so
-// where somebody is placing them.
+// The native renderer is a smaller thing on purpose and permanently — it is the fallback for
+// hardware the WebView is too heavy for, and the widgets that read Home Assistant and Grafana are
+// most of the weight and all of the difficulty. Rather than let a screen silently show four fewer
+// tiles than the console arranged, the brain says which types are going to be dropped, and the
+// console says so where somebody is placing them.
 var engineOmits = map[string][]string{
 	"native": {"climate", "light", "entity", "panel"},
 }

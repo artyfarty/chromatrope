@@ -185,10 +185,11 @@ function syncEngineHint() {
 	const engine = $('engine').value;
 	const omitted = ENGINE_OMITS[engine] || [];
 	$('engine-hint').innerHTML = engine === 'web'
-		? 'The player embedded in this brain. Deploying the brain deploys it. Heavy: a WebView costs '
-		+ 'about three and a half times the frame time of a native renderer on the same hardware.'
-		: 'The television client draws the photographs itself — for hardware a WebView is too heavy '
-		+ 'for. It leaves out ' + omitted.join(', ') + ' widgets and the filmstrip.'
+		? 'The player embedded in this brain, and the whole of it. Deploying the brain deploys it. '
+		+ 'Leave this alone unless a particular screen cannot keep up.'
+		: '<b>A fallback, for screens a WebView is too heavy for.</b> The television client draws '
+		+ 'the photographs itself, and draws less: no ' + omitted.join(', ') + ' widgets and no '
+		+ 'filmstrip.'
 		+ '<br>A browser ignores this and always uses the web player; a device can pin itself with '
 		+ '<code>-e engine web</code>.';
 	// Placing a widget the current renderer will not draw is worth knowing while placing it.

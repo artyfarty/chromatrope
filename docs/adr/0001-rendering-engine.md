@@ -1,6 +1,8 @@
-# ADR 0001 — Rendering engine: native scene, web only at the edges
+# ADR 0001 — Rendering engine: the web player, with a native fallback
 
-**Status:** accepted, and confirmed by measurement on the target device (2026-08-22)
+**Status:** the reasoning below stands and its conclusion does not. Accepted, measured, then
+**reversed in part** on 2026-08-22 — see [the reversal](#reversed-in-part-the-web-player-is-the-renderer-2026-08-22-later).
+The scene is the web player; native is the fallback for hardware that cannot run it.
 **Date:** 2026-08-21
 
 ## Context
@@ -93,7 +95,8 @@ dropped frames are most visible. Native has roughly 3.5× the headroom on identi
 Retiring the faded-out layer from compositing changed nothing (18 ms before and after), which places
 the cost in animating one full-screen scaled photograph rather than in anything incidental.
 
-**So the decision stands, now on evidence rather than reasoning.** The scene is native.
+**So the decision stood, now on evidence rather than reasoning.** (And was then reversed on a cost
+this section does not weigh — building and keeping a second complete renderer. See below.)
 
 Two things the spike produced that are worth keeping regardless:
 
@@ -104,37 +107,65 @@ Two things the spike produced that are worth keeping regardless:
 - **The WebView client works today.** It is a legitimate way to put the product on any screen in the
   house — an old tablet, a spare monitor — and it stays as that, rather than being thrown away.
 
-## The native renderer, built (2026-08-22)
+## Reversed in part: the web player is the renderer (2026-08-22, later)
 
-M1 exists. Both renderers now ship in the same APK and the brain chooses between them —
-`frame.engine`, `web` or `native`, one setting in the console. A browser ignores it, because a
-browser cannot be anything but the web player; a device can pin itself with `-e engine web|native`,
-because one number for a house is the wrong shape when the house holds a Shield and a stick.
+**The decision above is reversed on which one is the product.** The scene is *not* native. The web
+player is the renderer, and the native one is a **reduced fallback** for hardware that cannot carry
+a WebView doing this.
 
-Two things about the shape of it differ from what this ADR decided, and both are worth writing down.
+Nothing measured changed. What changed is that the web player got finished, and finishing it made
+the cost of the other side of the ledger visible. Everything above weighs frame time; the thing it
+does not weigh is that the second renderer has to be *built and then maintained twice, forever*. The
+web player is not a photo stage — it is the widgets, the value system for a thermostat, the scene
+cursor that has to guess which scene a lamp is showing, the filmstrip, the face picker, the
+interactive mode. Half of why any of that is good is that it was allowed to be expensive, and it was
+allowed to be expensive because iterating on it costs a browser reload rather than an APK.
+
+And the frame time it was decided on is a real cost that is not a real *problem* on the hardware
+this runs on: 18 ms against a 16.7 ms budget, consistently, with no missed vsyncs and nothing
+visible to look at. "Consistently just past budget" is the worst place to be in theory and is fine
+on the wall.
+
+So the choice is now per screen, and its default is web:
+
+- **`web`** — the default, and the whole product. Deploying the brain deploys it.
+- **`native`** — for a screen that genuinely cannot run the above. Deliberately and permanently
+  smaller: no Home Assistant tiles, no Grafana panels, no filmstrip, no face picker.
+
+`frame.engine` is one setting in the console, and it exists in the console rather than on the device
+because turning it while watching a wall is the only comfortable way to find out whether a screen
+needs the fallback. A browser ignores it — a browser cannot be anything but the web player. A device
+can pin itself with `-e engine web|native`, because one number for a house is the wrong shape when
+the house holds a Shield and a stick.
+
+**What this preserves from the decision above:** the native path is written and measured, so if a
+primary device ever does arrive where the WebView will not do, the answer is a setting rather than a
+project. That was the actual value in deciding "native" early, and it is banked.
+
+## How the fallback is built
+
+Two things about its shape differ from what this ADR staged, and both are worth writing down.
 
 **It is built on the View system, not Compose.** The staging above says "Compose-only stage:
 cross-fade and Ken Burns via `graphicsLayer`", and what it is actually built from is two `ImageView`s
-and four `LinearLayout`s. The reason is the reason the renderer exists at all: it is for hardware the
+and four `LinearLayout`s. The reason is the reason the fallback exists at all: it is for hardware the
 WebView is too heavy for, and an APK that pulls in a UI toolkit and an image library to draw two
-photographs and a caption is pushing in the opposite direction. The M1 vocabulary is a cross-fade, a
-linear transform and text in four corners — `View.translationX` and `scaleX` are RenderNode
+photographs and a caption is pushing in the opposite direction. The vocabulary here is a cross-fade,
+a linear transform and text in four corners — `View.translationX` and `scaleX` are RenderNode
 properties, which is the same GPU path `graphicsLayer` compiles down to, so nothing was given up but
 the syntax. The client's dependency list is still empty, and the one dependency that was added
 (JUnit) never reaches a device.
 
-This does not foreclose M2. When the effect vocabulary outgrows transform-and-alpha, or when the
-overlay needs the real layout the Home Assistant tiles need, Compose is what to reach for — and by
-then it will be paying for something.
+This does not foreclose Compose. If the fallback ever has to grow the overlay the Home Assistant
+tiles need, or a shader stage, that is what to reach for — and by then it will be paying for
+something.
 
-**It leaves things out on purpose.** No Home Assistant tiles, no Grafana panels, no filmstrip, no
-face picker. Those are most of the weight and all of the difficulty in the web player: a value
-system, a live stream of entity states, an interactive mode with a focus ring, a scene cursor that
-has to guess which scene a lamp is showing. A renderer that runs everywhere is worth more than a
-second complete one, and half of what makes the first one good is that it was allowed to be
-expensive. The brain states which widget types the chosen engine will not draw
-(`config.EngineOmits`) and the console marks them where somebody is placing them, so this is a
-stated limitation rather than a tile that quietly fails to appear.
+**It leaves things out on purpose, and permanently.** No Home Assistant tiles, no Grafana panels, no
+filmstrip, no face picker. That is not a to-do list. A second complete renderer costs twice to build
+and twice to change forever after, which is the trade this ADR was reversed over. The brain states
+which widget types the chosen engine will not draw (`config.EngineOmits`) and the console marks them
+where somebody is placing them, so this is a stated limitation rather than a tile that quietly fails
+to appear.
 
 What both renderers share is not code — they are in different languages — but arithmetic. The pan,
 the cover scale, the enlargement cap, the face bias and the pairing are a line-for-line port of
@@ -144,9 +175,9 @@ claim with something behind it.
 
 ## What would reopen this
 
-A primary device where the surface is 4K and the native decode path becomes the bottleneck instead —
-or a WebView that closes a 3.5× gap, which would take a change in the platform rather than in this
-code.
+A primary device where the WebView will not do — 4K, or hardware where 18 ms becomes 30. Then the
+question is not whether to write a native renderer (it is written) but whether to grow it into a
+complete one, and that is the trade this ADR was reversed over rather than a new question.
 
 ## A later data point: the filmstrip (2026-08-22)
 

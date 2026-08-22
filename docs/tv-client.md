@@ -44,29 +44,36 @@ with it.
 
 The interactive mode itself is [widgets.md](widgets.md).
 
-## Two renderers, one app
+## What it renders: the web player, or the fallback
 
-The app ships both, and the brain says which to use — `frame.engine`, in the console's Frame
-section. The shell (`FrameHost`) holds whichever one is drawing and swaps it when the answer
-changes; both implement one interface (`FrameSurface`) and the shell knows nothing else about them.
+The app ships two renderers and they are not equals.
+
+**`web` is the renderer.** A `WebView` on the brain's own player (`/frame`) — the same one the
+console previews with. It is complete, it is where the look is developed and argued over at a
+fraction of what doing that on a television costs, and it reaches every screen in the house the
+moment the brain restarts. This is the default and the thing to leave alone.
+
+**`native` is a reduced fallback**, for a screen that cannot run the above. It draws the
+photographs, the pairs, the pan, the backdrop and the caption, and nothing else. It is deliberately
+and permanently smaller: a second complete renderer costs twice to build and twice to change forever
+after, which is not a trade worth making so that a Shield can save two milliseconds — see
+[adr/0001](adr/0001-rendering-engine.md), which was reversed on exactly this.
 
 | | `web` | `native` |
 | --- | --- | --- |
-| What it is | a `WebView` on the brain's own player (`/frame`) | this app, drawing with the View system |
-| Frame time on a Shield | 18 ms (budget: 16.7) | measured per build; the predecessor app sat at 5 ms |
-| Draws | everything | the photographs, the caption, the clock, the date |
+| What it is | a `WebView` on the brain's player | this app, drawing with the View system |
+| Frame time on a Shield | 18 ms against a 16.7 ms budget, no missed vsyncs | cheaper on the CPU; the GPU cost is the same photograph either way |
+| Draws | everything | photographs, pairs, the pan, the backdrop, caption, clock, date |
 | Does not draw | — | Home Assistant tiles, Grafana panels, the filmstrip, the face picker |
 | Deployed by | deploying the brain | installing an APK |
 
-The web player is the design surface: the look was developed and argued over in a browser at a
-fraction of what doing it on a television costs, and it reaches every screen the moment the brain
-restarts. The native renderer exists for **portability** — a Chromecast-class device will not carry
-a WebView doing this, and the Shield performing fine is not an argument about the Shield.
+Where they overlap they agree, because they run the same arithmetic: `Motion.kt` is a line-for-line
+port of `planMotion()` in `player.js` — cover scale, the enlargement cap, the narrow column, the
+face bias, the opposite directions of a pair — and it is under test on the JVM. A screen that has
+fallen back still looks like the others rather than like a different product.
 
-They agree because they run the same arithmetic. `Motion.kt` is a line-for-line port of
-`planMotion()` in `player.js` — cover scale, the enlargement cap, the narrow column, the face bias,
-the opposite directions of a pair — and it is under test on the JVM, so "the same look, drawn twice"
-is checkable rather than hoped for.
+The shell (`FrameHost`) holds whichever one is drawing and swaps it when the brain's answer changes;
+both implement one interface (`FrameSurface`) and the shell knows nothing else about them.
 
 **Nothing is asked of the brain before the first pixel.** The renderer that starts is the one that
 was right last time; whichever it turns out to be reports what the brain actually wants as soon as
@@ -74,6 +81,9 @@ it has read a plan, and the swap happens then. A television that has to complete
 it can draw is a black rectangle at exactly the moment a room goes quiet.
 
 ### Choosing, and pinning
+
+The setting lives in the brain rather than on the device because turning it in a browser and
+watching the wall is the only comfortable way to find out whether a screen needs the fallback.
 
 ```sh
 # in the brain, for every screen at once: Settings → Frame → Renderer, or

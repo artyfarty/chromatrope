@@ -33,11 +33,21 @@ class Images(context: Context, private val limitBytes: Long = 192L * 1024 * 1024
         Thread(r, "chromatrope-images").apply { isDaemon = true }
     }
 
-    // A third of the heap. Full-screen photographs are eight megabytes each and a slot may hold two
-    // of them, with the outgoing slot still on screen and the next one already warm — so this is
-    // sized for six rather than for a gallery.
+    /**
+     * How much decoded photograph to keep beyond what is on screen.
+     *
+     * Only what is *not* being displayed is really in here — a bitmap an ImageView is holding stays
+     * alive whether this cache keeps it or not — so this is entirely about how far back the
+     * slideshow can step without fetching again. Six full-screen photographs is generous for that,
+     * and a quarter of the heap on a device with a small one is the same restraint expressed the
+     * other way round.
+     *
+     * It was measured before it was chosen. At a third of the heap and no ceiling the renderer sat
+     * at 322 MB resident on a Shield, which is more than the WebView it is meant to be lighter
+     * than; almost all of it was photographs nobody was going to look at again.
+     */
     private val memory = object : LruCache<String, Bitmap>(
-        (Runtime.getRuntime().maxMemory() / 3).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+        (Runtime.getRuntime().maxMemory() / 4).coerceAtMost(64L * 1024 * 1024).toInt(),
     ) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
