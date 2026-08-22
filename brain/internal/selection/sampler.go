@@ -58,6 +58,16 @@ type Options struct {
 	// persistent store.
 	AvoidRepeatWindow int
 
+	// AssetWeight is how likely a candidate is to be kept once drawn, from 0 (never) to 1. It is
+	// where per-asset opinions live — who is in the photograph, at the moment — because the buckets
+	// above cannot express them: a person appears across every album, and a bucket weight is about
+	// the album.
+	//
+	// Applied as rejection sampling rather than by reweighting, for the same reason the history and
+	// similarity vetoes are: the bucket weights are what decide how often a source comes up, and
+	// folding a per-asset opinion into them would quietly change that too.
+	AssetWeight func(immich.Asset) (weight float64, reason string)
+
 	// Reject vetoes a candidate, returning why — an empty string accepts. Used for playback history
 	// and visual-diversity scoring, both of which need context the sampler has no business knowing
 	// about.
@@ -258,6 +268,16 @@ func (s *Sampler) Next() (Pick, bool) {
 			reason = "this moment came up a moment ago"
 		case s.opts.Reject != nil:
 			reason = s.opts.Reject(pick.Asset)
+		}
+		if reason == "" && s.opts.AssetWeight != nil {
+			// Rejection sampling: a weight of 0.3 means this candidate survives three times in ten,
+			// and the retry finds something else the other seven. Over a batch that is the same
+			// thing as a weighting, without disturbing how often each *source* comes up.
+			if weight, why := s.opts.AssetWeight(pick.Asset); weight <= 0 {
+				reason = why
+			} else if weight < 1 && s.rng.Float64() > weight {
+				reason = why
+			}
 		}
 
 		last := i == attempts-1

@@ -133,10 +133,30 @@ type Album struct {
 // original. Always normalise against FrameW/FrameH. Roughly a third of a real library's faces
 // happen to share the asset's dimensions, which is precisely why a wrong implementation looks
 // correct in casual testing (see docs/portrait-rendering.md).
+// Person is somebody Immich's face clustering has grouped and, usually, somebody has named.
+//
+// The brain uses them for two things: weighting the draw so that one person does not end up owning
+// the wall, and letting somebody say "not this face, ever" from the sofa.
+type Person struct {
+	ID   string
+	Name string
+	// Assets is how many photographs in the current pool contain them — the number the automatic
+	// balancing works from, and the number that makes the console's list worth reading.
+	Assets int
+	// Thumbnail is the crop Immich generated of their face, as a path in Immich's own filesystem
+	// namespace. Empty when the clustering has not produced one yet.
+	Thumbnail string
+	Hidden    bool
+}
+
 type Face struct {
 	AssetID        string
 	X1, Y1, X2, Y2 int
 	FrameW, FrameH int
+	// PersonID is who Immich thinks this is, empty when the face has not been clustered to anybody.
+	// It is what makes a face box actionable rather than merely decorative.
+	PersonID   string
+	PersonName string
 }
 
 // Rect returns the face box as fractions of the image, in the range 0..1, ready to be projected

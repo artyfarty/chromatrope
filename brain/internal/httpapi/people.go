@@ -1,0 +1,77 @@
+package httpapi
+
+import (
+	"net/http"
+)
+
+// Who is in the library, and how much of the wall each of them gets.
+//
+// The same shape as the album weights on purpose: a multiplier per person where 0 means never, so a
+// ban is the bottom of a scale rather than a separate list with its own rules.
+
+func (s *Server) people(w http.ResponseWriter, r *http.Request) {
+	_, assets, _, err := s.planner.Library(r.Context())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	ids := make([]string, 0, len(assets))
+	for _, a := range assets {
+		ids = append(ids, a.ID)
+	}
+
+	people, err := s.src.People(r.Context(), ids)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	sel := s.planner.Settings()
+	total := 0
+	for _, p := range people {
+		total += p.Assets
+	}
+
+	out := make([]map[string]any, 0, len(people))
+	for _, p := range people {
+		name := p.Name
+		if name == "" {
+			// Immich clusters faces long before anybody names them, and an unnamed cluster is still
+			// somebody who can be on the wall too often.
+			name = "unnamed"
+		}
+		share := 0.0
+		if total > 0 {
+			share = float64(p.Assets) / float64(total)
+		}
+		out = append(out, map[string]any{
+			"id":     p.ID,
+			"name":   name,
+			"named":  p.Name != "",
+			"assets": p.Assets,
+			"share":  share,
+			"hidden": p.Hidden,
+			"weight": faceWeight(sel.FaceWeights, p.ID),
+			"face":   "/media/person/" + p.ID,
+		})
+	}
+	ok(w, out)
+}
+
+func faceWeight(weights map[string]float64, id string) float64 {
+	if w, set := weights[id]; set {
+		return w
+	}
+	return 1
+}
+
+// servePersonFace serves the crop Immich made of somebody's face. A list of names is a list of
+// names; a list of faces is something a person can actually recognise themselves in.
+func (s *Server) servePersonFace(w http.ResponseWriter, r *http.Request) {
+	path, err := s.src.PersonThumbnail(r.Context(), r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "no face crop", http.StatusNotFound)
+		return
+	}
+	s.media.ServeStored(w, r, path)
+}

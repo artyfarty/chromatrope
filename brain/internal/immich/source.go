@@ -90,6 +90,13 @@ type Source interface {
 	// every asset that has faces.
 	Faces(ctx context.Context, assetIDs []string) (map[string][]Face, error)
 
+	// People lists everybody Immich's face clustering knows about, with how many of the given
+	// assets contain them. Passing no ids counts across the whole library.
+	People(ctx context.Context, assetIDs []string) ([]Person, error)
+
+	// PersonThumbnail returns the path of the face crop Immich generated for a person.
+	PersonThumbnail(ctx context.Context, personID string) (string, error)
+
 	// RenditionInfo returns where a generated rendition lives, plus what shape it is supposed to
 	// be. The shape is what makes the orientation defect detectable rather than a guess.
 	//

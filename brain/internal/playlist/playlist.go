@@ -97,6 +97,11 @@ type snapshot struct {
 	albums  []immich.Album
 	assets  []immich.Asset
 	takenAt time.Time
+
+	// Who is in what. Read with the library rather than per plan: it is one query over the pool, and
+	// it changes when the pool does.
+	people  []immich.Person
+	inAsset map[string][]string
 }
 
 // New wires a planner. Settings saved by the admin UI take precedence over the config file: the
@@ -249,7 +254,34 @@ func (p *Planner) Library(ctx context.Context) ([]immich.Album, []immich.Asset, 
 		p.droppedDuplicates = 0
 	}
 
-	p.snapshot = &snapshot{albums: albums, assets: assets, takenAt: time.Now()}
+	// Who appears in what, counted over the pool rather than the whole library: the number that
+	// matters for balancing is "how often would this person come up on the wall", and somebody who
+	// fills an album nobody selected does not come up at all.
+	ids := make([]string, 0, len(assets))
+	for _, a := range assets {
+		ids = append(ids, a.ID)
+	}
+	people, err := p.src.People(ctx, ids)
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	faces, err := p.src.Faces(ctx, ids)
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	inAsset := make(map[string][]string, len(faces))
+	for id, fs := range faces {
+		for _, f := range fs {
+			if f.PersonID != "" {
+				inAsset[id] = append(inAsset[id], f.PersonID)
+			}
+		}
+	}
+
+	p.snapshot = &snapshot{
+		albums: albums, assets: assets, takenAt: time.Now(),
+		people: people, inAsset: inAsset,
+	}
 	return albums, assets, p.snapshot.takenAt, nil
 }
 
@@ -476,6 +508,15 @@ func (p *Planner) Plan(ctx context.Context, opts Options) ([]Slot, Diagnostics, 
 	drawnNow := map[string]bool{}
 
 	sopts := sel.Options()
+
+	// Who is in the photograph, as an opinion about the photograph rather than about its album.
+	p.mu.Lock()
+	snap := p.snapshot
+	p.mu.Unlock()
+	if snap != nil && (len(sel.FaceWeights) > 0 || sel.FaceBalance > 0) {
+		balance := selection.NewFaceBalance(snap.people, snap.inAsset, sel.FaceWeights, sel.FaceBalance)
+		sopts.AssetWeight = balance.Of
+	}
 	sopts.Reject = func(a immich.Asset) string {
 		switch {
 		case disliked[a.ID]:

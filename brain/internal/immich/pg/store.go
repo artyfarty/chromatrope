@@ -516,8 +516,10 @@ func (s *Store) Faces(ctx context.Context, assetIDs []string) (map[string][]immi
 	sql := `
 		SELECT f."assetId"::text,
 		       f."boundingBoxX1", f."boundingBoxY1", f."boundingBoxX2", f."boundingBoxY2",
-		       f."imageWidth", f."imageHeight"
+		       f."imageWidth", f."imageHeight",
+		       COALESCE(f."personId"::text, ''), COALESCE(p.name, '')
 		FROM asset_face f
+		LEFT JOIN person p ON p.id = f."personId"
 		WHERE f."deletedAt" IS NULL AND f."isVisible"`
 	if len(assetIDs) > 0 {
 		sql += ` AND f."assetId" = ANY(` + p.add(assetIDs) + `::uuid[])`
@@ -534,10 +536,65 @@ func (s *Store) Faces(ctx context.Context, assetIDs []string) (map[string][]immi
 		var f immich.Face
 		if err := rows.Scan(
 			&f.AssetID, &f.X1, &f.Y1, &f.X2, &f.Y2, &f.FrameW, &f.FrameH,
+			&f.PersonID, &f.PersonName,
 		); err != nil {
 			return nil, fmt.Errorf("scan face: %w", err)
 		}
 		faces[f.AssetID] = append(faces[f.AssetID], f)
 	}
 	return faces, rows.Err()
+}
+
+// People lists everybody the face clustering knows, with how many of the given assets contain them.
+//
+// Counted over the pool rather than the whole library on purpose: the number that matters for
+// balancing the draw is "how often would this person come up on the wall", and somebody who fills an
+// album nobody has selected does not come up at all.
+func (s *Store) People(ctx context.Context, assetIDs []string) ([]immich.Person, error) {
+	p := &params{}
+	sql := `
+		SELECT pe.id::text, COALESCE(pe.name, ''), COALESCE(pe."thumbnailPath", ''),
+		       pe."isHidden", count(DISTINCT f."assetId")
+		FROM person pe
+		JOIN asset_face f ON f."personId" = pe.id
+		WHERE f."deletedAt" IS NULL AND f."isVisible"`
+	if len(assetIDs) > 0 {
+		sql += ` AND f."assetId" = ANY(` + p.add(assetIDs) + `::uuid[])`
+	}
+	sql += `
+		GROUP BY pe.id, pe.name, pe."thumbnailPath", pe."isHidden"
+		ORDER BY count(DISTINCT f."assetId") DESC`
+
+	rows, err := s.pool.Query(ctx, sql, p.args...)
+	if err != nil {
+		return nil, fmt.Errorf("query people: %w", err)
+	}
+	defer rows.Close()
+
+	people := []immich.Person{}
+	for rows.Next() {
+		var person immich.Person
+		if err := rows.Scan(&person.ID, &person.Name, &person.Thumbnail,
+			&person.Hidden, &person.Assets); err != nil {
+			return nil, fmt.Errorf("scan person: %w", err)
+		}
+		people = append(people, person)
+	}
+	return people, rows.Err()
+}
+
+// PersonThumbnail returns where Immich put the face crop it generated for somebody.
+func (s *Store) PersonThumbnail(ctx context.Context, personID string) (string, error) {
+	var path string
+	err := s.pool.QueryRow(ctx,
+		`SELECT COALESCE("thumbnailPath", '') FROM person WHERE id = $1::uuid`, personID).Scan(&path)
+	switch {
+	case err == pgx.ErrNoRows:
+		return "", immich.ErrNoRendition
+	case err != nil:
+		return "", fmt.Errorf("look up person thumbnail: %w", err)
+	case path == "":
+		return "", immich.ErrNoRendition
+	}
+	return path, nil
 }

@@ -311,3 +311,33 @@ func (s *Server) Stats() (items int, bytes int64) {
 	defer s.api.mu.Unlock()
 	return len(s.api.cache), s.api.bytes
 }
+
+// ServeStored serves a file Immich generated, given the path Immich recorded for it.
+//
+// The rendition path is the only way in for anything that is not an asset — a person's face crop
+// lives in the same volume but hangs off the person row rather than off an asset. The path still
+// goes through localPath, so it cannot escape the media root however it was obtained.
+func (s *Server) ServeStored(w http.ResponseWriter, r *http.Request, stored string) {
+	if s.root == "" {
+		http.Error(w, "no media volume mounted", http.StatusServiceUnavailable)
+		return
+	}
+	local, err := s.localPath(stored)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	f, err := os.Open(local)
+	if err != nil {
+		http.Error(w, "not generated yet", http.StatusNotFound)
+		return
+	}
+	defer f.Close()
+
+	stat, err := f.Stat()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	http.ServeContent(w, r, filepath.Base(local), stat.ModTime(), f)
+}

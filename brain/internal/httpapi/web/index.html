@@ -195,6 +195,12 @@
 	.album .who { padding: 8px 10px; font-size: 12px; }
 	.album .who .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.album .who .s { color: var(--ink-dim); display: flex; justify-content: space-between; gap: 6px; }
+	/* A face crop is square and is the whole point of the card, so it is not cropped again. */
+	.album .cover.face-crop { aspect-ratio: 1 / 1; }
+	.album .cover.face-crop img { object-fit: cover; }
+	.album.banned { border-color: var(--event); box-shadow: 0 0 0 1px var(--event) inset; }
+	.album.banned .cover img { opacity: .25; filter: grayscale(1); }
+	.album .n.unnamed { color: var(--ink-dim); font-style: italic; font-weight: 400; }
 	.album .boost { display: flex; align-items: center; gap: 6px; padding: 0 10px 9px;
 	                font-size: 12px; color: var(--ink-dim); }
 	.boost-input {
@@ -309,6 +315,13 @@
 		<section>
 			<h2>Repetition</h2>
 			<label>
+				<div class="label-row"><span>Even out faces</span><span id="face_balance-v"></span></div>
+				<input type="range" id="face_balance" min="0" max="1" step="0.05">
+				<div class="hint">Somebody photographed fifty times as often should not be fifty times
+				as likely to be on the wall. 0 leaves the draw alone; per-face multipliers on the
+				Faces tab overrule this.</div>
+			</label>
+			<label>
 				<div class="label-row"><span>History window</span><span id="history_window-v"></span></div>
 				<input type="range" id="history_window" min="0" max="336" step="6">
 				<div class="hint">Hours before a photo may return.</div>
@@ -408,6 +421,7 @@
 			<button data-tab="albums">Albums</button>
 			<button data-tab="overlay">Overlay</button>
 			<button data-tab="buckets">Weights</button>
+			<button data-tab="faces">Faces</button>
 			<button data-tab="verdicts">Kept &amp; binned</button>
 		</div>
 		<div id="notices"></div>
@@ -467,6 +481,7 @@ const KNOBS = [
 	{ id: 'event_spread_days', kind: 'int', unit: ' d' },
 	{ id: 'history_window',    kind: 'hours'   },
 	{ id: 'max_distance',      kind: 'float', path: ['diversity', 'max_distance'] },
+	{ id: 'face_balance',      kind: 'float', label: (v) => (v === 0 ? 'off' : v.toFixed(2)) },
 	{ id: 'min_rating',        kind: 'int', path: ['sources', 'min_rating'],
 	  label: (v) => v + '★' },
 	{ id: 'recent',            kind: 'int', path: ['sources', 'recent'],
@@ -523,6 +538,7 @@ function readSettings() {
 		s.sources.album_ids = state.albumSelection.all ? [] : [...state.albumSelection.ids];
 	}
 	if (state.albumWeights) s.album_weights = state.albumWeights;
+	if (state.faceWeights) s.face_weights = state.faceWeights;
 	return s;
 }
 
@@ -1215,6 +1231,67 @@ async function showBuckets() {
 	previewShares();
 }
 
+// Who is in the library, and how much of the wall each of them gets.
+//
+// The same shape as the album weights: a multiplier where 0 means never, so a ban is the bottom of
+// a scale rather than a separate list with its own rules. Faces rather than names, because a list of
+// names is a list of names and a list of faces is something a person recognises.
+async function showFaces() {
+	const people = await api('/api/people');
+	if (!state.faceWeights) state.faceWeights = { ...(state.settings.face_weights || {}) };
+
+	const shown = people.filter((p) => p.assets >= 3);
+	const cards = shown.map((p) => {
+		const w = state.faceWeights[p.id] ?? 1;
+		return `<label class="album ${w === 0 ? 'banned' : ''}" data-face-card="${p.id}">
+			<div class="cover face-crop"><img loading="lazy" src="${p.face}" alt=""></div>
+			<div class="who">
+				<div class="n ${p.named ? '' : 'unnamed'}" title="${escapeHTML(p.name)}">${escapeHTML(p.name)}</div>
+				<div class="s"><span>${p.assets.toLocaleString()} photos</span>
+					<span>${(p.share * 100).toFixed(1)}%</span></div>
+			</div>
+			<div class="boost" title="0 means never show a photograph with them in it">
+				<span>airtime ×</span>
+				<input class="boost-input ${w !== 1 ? 'tuned' : ''}" type="number"
+				       min="0" max="10" step="0.1" data-face="${p.id}" value="${w}">
+			</div>
+		</label>`;
+	}).join('');
+
+	$('panel').innerHTML = `
+		<div class="diag">
+			<span><b>${shown.length}</b> people in the pool${people.length > shown.length
+				? ` · ${people.length - shown.length} with fewer than three photos are hidden` : ''}</span>
+			<span>0 is never · the slider in the sidebar evens the rest out · applies on Save</span>
+		</div>
+		<div class="albums">${cards}</div>`;
+}
+
+// Kept apart from the album multiplier handler because they write to different maps, and one
+// document-level listener that guessed which from the element would be a guess.
+function onFaceEdit(e) {
+	const id = e.target.dataset && e.target.dataset.face;
+	if (!id) return;
+	if (!state.faceWeights) state.faceWeights = { ...(state.settings.face_weights || {}) };
+
+	const raw = e.target.value.trim();
+	if (raw === '' || isNaN(parseFloat(raw))) return;
+	let v = parseFloat(raw);
+	if (e.type === 'change') {
+		v = Math.max(0, Math.min(10, Math.round(v * 10) / 10));
+		e.target.value = v;
+	}
+	e.target.classList.toggle('tuned', v !== 1);
+	const card = e.target.closest('[data-face-card]');
+	if (card) card.classList.toggle('banned', v === 0);
+
+	if (v === 1) delete state.faceWeights[id]; else state.faceWeights[id] = v;
+	markDirty();
+}
+
+document.addEventListener('input', onFaceEdit);
+document.addEventListener('change', onFaceEdit);
+
 // What somebody said about a photograph from the sofa. Two lists rather than one: they are answers
 // to different questions — "what did I throw out, and should any of it go back" against "what am I
 // pleased to see" — and a single mixed list answers neither.
@@ -1314,6 +1391,7 @@ async function save() {
 		}));
 		state.albumSelection = null; // re-derive from what the server actually stored
 		state.albumWeights = null;
+		state.faceWeights = null;
 		markClean();
 		await loadStatus();
 		await render();

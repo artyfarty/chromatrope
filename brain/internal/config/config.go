@@ -135,6 +135,15 @@ type Selection struct {
 	// computed weight alone; anything else is somebody overruling the model for one album.
 	AlbumWeights map[string]float64 `yaml:"album_weights" json:"album_weights"`
 
+	// FaceWeights is the same idea for people: a multiplier keyed by Immich person id, where 0 is
+	// "never show a photograph with them in it". A ban being the bottom of a scale rather than a
+	// separate list means there is one mechanism to understand and one place to look.
+	FaceWeights map[string]float64 `yaml:"face_weights" json:"face_weights"`
+	// FaceBalance evens out who appears on the wall, from 0 (leave the draw alone) to 1 (fully
+	// inverse to how often each person appears in the pool). The relationship to FaceWeights is the
+	// one SizeExponent has to AlbumWeights: arithmetic underneath, a human overruling it on top.
+	FaceBalance float64 `yaml:"face_balance" json:"face_balance"`
+
 	Sources Sources `yaml:"sources" json:"sources"`
 
 	// HistoryWindow is how long an asset stays "recently seen" and is passed over.
@@ -352,6 +361,10 @@ func (s *Selection) Normalise() {
 		s.Diversity.Neighbours = 0
 	}
 	s.Diversity.MaxDistance = clamp(s.Diversity.MaxDistance, 0, 1)
+	s.FaceBalance = clamp(s.FaceBalance, 0, 1)
+	for id, w := range s.FaceWeights {
+		s.FaceWeights[id] = clamp(w, 0, 10)
+	}
 	for id, w := range s.AlbumWeights {
 		// A zero multiplier is a legitimate "never show this", but a negative one would make the
 		// weighted draw walk off the end of its own total.

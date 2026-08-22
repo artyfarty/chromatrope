@@ -29,8 +29,9 @@ var requiredSchema = map[string][]string{
 	},
 	"asset_face": {
 		"assetId", "boundingBoxX1", "boundingBoxY1", "boundingBoxX2", "boundingBoxY2",
-		"imageWidth", "imageHeight", "isVisible", "deletedAt",
+		"imageWidth", "imageHeight", "isVisible", "deletedAt", "personId",
 	},
+	"person":       {"id", "name", "thumbnailPath", "isHidden"},
 	"smart_search": {"assetId", "embedding"},
 }
 

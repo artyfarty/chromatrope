@@ -147,6 +147,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/next", s.plan(true))
 	mux.HandleFunc("POST /api/shown", s.shown)
 
+	mux.HandleFunc("GET /api/people", s.people)
+
+	mux.HandleFunc("GET /media/person/{id}", s.servePersonFace)
 	mux.HandleFunc("GET /media/{id}", s.serveMedia)
 
 	// The player, standing alone — its own document, not the console with the console hidden. A
