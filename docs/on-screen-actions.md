@@ -7,11 +7,14 @@ kept. The widgets have [their own document](widgets.md); this is about the photo
 
 | Key | Slideshow | Widgets (after ↑) | Menu (after OK) | Filmstrip (after ↓) |
 | --- | --- | --- | --- | --- |
-| ↑ | hand the pad to the widgets | previous tile | previous item | — |
+| ↑ | hand the pad to the widgets | previous tile | previous item | close |
 | ↓ | open the filmstrip | next tile | next item | close |
 | ← → | previous / next photograph | that widget's `arrows` action | — | along the source |
-| OK | open the menu | on / off | choose | — |
+| OK | open the menu | on / off | choose | close |
 | Back | leave the screensaver | done | close | close |
+
+Every way out of the filmstrip closes it, including the key that opened it: it is a control somebody
+opened to look at something, and there is nothing in it to confirm or cancel.
 
 Every mode ends by itself after twelve seconds of nothing. Nobody presses Back on a photo frame.
 
@@ -69,16 +72,28 @@ the afternoon the photograph came from, and a viewer who stops on one and wants 
 afternoon is asking about the album. It is also the only place the burst frames that clustering
 collapsed into a single slot can be seen at all.
 
-Two deliberate departures from how the rest of the interface behaves:
+### It is a control, not a view
 
-- **The slideshow stops** while the strip is open. Elsewhere it deliberately keeps running — a
-  thermostat adjustment should not feel like interrupting the photographs — but here the photograph
-  on screen *is* what the pad is moving, and having it change underneath would make the strip
-  unusable.
-- **The photograph holds still and whole**, without the pan and without the crop. A Ken Burns move
-  across something somebody is deliberately looking at is fighting them for control of it.
+The strip slides up from the bottom and the photograph carries on exactly as it was — same crop,
+same pan, mid-stride. Opening and closing must not repaint it, which meant separating a slot's
+*clock* from a slot's *drawing*: opening stops the clock, stepping renders only frames that are not
+already on the wall, and closing hands the clock back without touching the canvas.
 
-Closing returns to the photograph the slideshow was on, and to its clock.
+The one departure from how the rest of the interface behaves is that **the slideshow stops** while
+it is open. Elsewhere it deliberately keeps running — a thermostat adjustment should not feel like
+interrupting the photographs — but here the photograph on screen *is* what the pad is moving.
+
+Photographs are shown filled and panned, as everywhere else. Browsing is not a different way of
+looking at a photograph, it is looking at the photographs in a different order.
+
+**Closing keeps what you stopped on.** That photograph becomes the slot the slideshow is showing: a
+full dwell of its own, and then the slot that was coming anyway. It is spliced into the plan rather
+than shown outside it, so the dwell timer, the prefetch and the action menu need no notion of a
+photograph that is on screen without being in the plan — which is why each strip frame carries what
+a slot carries: place, date, faces, and any verdict already recorded. It is reported as shown, too,
+because history records what was displayed rather than what was planned.
+
+Closing without having moved simply gives the original photograph its clock back.
 
 The window is centred on the current photograph and clamped at the ends rather than wrapped: an album
 has a first and a last picture, and pretending it is a ring would hide that.
