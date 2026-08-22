@@ -795,6 +795,13 @@ async function showOverlay() {
 		<div class="diag">
 			<span>a corner holds as many widgets as you like, stacked in this order · applies on Save</span>
 			<span>widget values come from the brain, so no screen holds a token</span>
+			<span title="How opaque the panel behind every widget is. Nothing at all reads
+			             beautifully over a dark sky and vanishes over a bright one.">backdrop
+				<input class="boost-input" type="range" min="0" max="1" step="0.04"
+				       data-backdrop value="${f.widget_background ?? 0}"
+				       style="width:120px;vertical-align:middle">
+				<b id="backdrop-v">${(f.widget_background ?? 0) === 0 ? 'none'
+					: (f.widget_background).toFixed(2)}</b></span>
 		</div>
 		<div class="corners">
 			${corner('top-left', 'Top left')}
@@ -1004,6 +1011,17 @@ function onOverlayEdit(e) {
 		return;
 	}
 
+	// The same setting as the sidebar's, repeated where the widgets are actually arranged — which is
+	// where somebody deciding how solid they should look is standing. It drives the sidebar control
+	// rather than the value directly, so there is still only one place readFrame reads from.
+	if (e.target.hasAttribute('data-backdrop')) {
+		const v = parseFloat(e.target.value);
+		$('widget_background').value = v;
+		FRAME_KNOBS.forEach(syncLabel);
+		$('backdrop-v').textContent = v === 0 ? 'none' : v.toFixed(2);
+		return;
+	}
+
 	// Adding: the corner is what was clicked, the type is what was chosen.
 	if (e.target.hasAttribute('data-add-widget')) {
 		const type = e.target.value;
@@ -1097,23 +1115,34 @@ async function showBuckets() {
 	const buckets = (await api('/api/buckets')).sort((a, b) => b.share - a.share);
 	if (!state.albumWeights) state.albumWeights = { ...(state.settings.album_weights || {}) };
 	const max = buckets.length ? buckets[0].share : 1;
-	const rows = buckets.slice(0, 60).map((b) => `
+
+	// Every source, not the top sixty. Truncating made a chosen album look like one the sampler had
+	// never heard of — and previewShares only sums the rows it can see, so the percentages under a
+	// cut-off list were of a different total than the ones the brain computed.
+	const rows = buckets.map((b) => {
+		// The pending multiplier, which may have been typed on the album card instead: both places
+		// edit the same map, so both places have to read it.
+		const manual = state.albumWeights[b.key] ?? b.manual;
+		return `
 		<tr data-bucket-row="${b.key}" data-base-weight="${b.weight / (b.manual || 1)}">
 			<td class="name" title="${escapeHTML(b.name)}">${escapeHTML(b.name)}</td>
 			<td><span class="tag${b.event ? ' event' : ''}">${b.event ? 'event' : 'collection'}</span></td>
 			<td>${b.assets.toLocaleString()}</td>
 			<td>${b.moments.toLocaleString()}</td>
 			<td>${b.spread_days.toLocaleString()} d</td>
-			<td><input class="boost-input ${b.manual !== 1 ? 'tuned' : ''}" type="number"
-			           min="0" max="10" step="0.1" data-boost="${b.key}" value="${b.manual}"></td>
+			<td><input class="boost-input ${manual !== 1 ? 'tuned' : ''}" type="number"
+			           min="0" max="10" step="0.1" data-boost="${b.key}" value="${manual}"></td>
 			<td data-share>${(b.share * 100).toFixed(2)}%</td>
 			<td style="width:120px"><div class="bar" style="width:${(b.share / max) * 100}%"></div></td>
-		</tr>`).join('');
+		</tr>`;
+	}).join('');
 
 	$('panel').innerHTML = `
 		<div class="diag">
 			<span><b>${buckets.length}</b> sources the sampler draws from</span>
 			<span>the multiplier is yours to overrule the arithmetic with · applies on Save</span>
+			<span>an album chosen but not yet saved is not here yet — the sampler is describing
+			      what it would draw <i>now</i></span>
 		</div>
 		<table>
 			<thead><tr>
@@ -1121,6 +1150,9 @@ async function showBuckets() {
 			</tr></thead>
 			<tbody>${rows}</tbody>
 		</table>`;
+
+	// Show what the pending multipliers would do, rather than what the saved ones did.
+	previewShares();
 }
 
 async function render() {
@@ -1183,12 +1215,19 @@ $('refresh').addEventListener('click', async () => {
 	catch (err) { notice(err.message, true); }
 	finally { $('refresh').disabled = false; }
 });
+// The tab survives a reload. Tuning is iterative — change a weight, look at the plan, change it
+// again — and being dropped back on Preview after every reload turns that into a chore.
+function selectTab(name, redraw = true) {
+	const buttons = [...document.querySelectorAll('.tabs button')];
+	const wanted = buttons.find((b) => b.dataset.tab === name) || buttons[0];
+	buttons.forEach((b) => b.classList.toggle('on', b === wanted));
+	state.tab = wanted.dataset.tab;
+	localStorage.setItem('chromatrope-tab', state.tab);
+	if (redraw) render();
+}
+
 for (const tab of document.querySelectorAll('.tabs button')) {
-	tab.addEventListener('click', () => {
-		document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b === tab));
-		state.tab = tab.dataset.tab;
-		render();
-	});
+	tab.addEventListener('click', () => selectTab(tab.dataset.tab));
 }
 
 // ---- frame preview -------------------------------------------------------
@@ -1305,6 +1344,7 @@ window.frameOverrides = () => (state.frame ? readFrame() : null);
 		writeSettings(await api('/api/settings'));
 		writeFrame(await api('/api/frame'));
 		await loadStatus();
+		selectTab(localStorage.getItem('chromatrope-tab') || 'plan', false);
 		await render();
 	} catch (err) {
 		notice(err.message, true);

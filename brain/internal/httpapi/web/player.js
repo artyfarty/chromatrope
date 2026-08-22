@@ -836,8 +836,13 @@ function cycle(w, t, options, current, direction, apply) {
 // temperature is converted twice on the way. An equality test finds the right scene approximately
 // never, which is how a tile ends up opening on "everything off" while the lamp is plainly lit.
 function sceneCursor(t) {
+	// The cursor is only kept while the light still looks like the scene it points at. Somebody
+	// activating a scene from their phone, or a schedule doing it at dusk, has to move the tile too
+	// — a frame confidently naming a scene that was replaced ten minutes ago is worse than one that
+	// shows nothing, because it looks authoritative.
 	const held = frame.scenes[t.entity];
-	if (held !== undefined && held < t.scenes.length) return held;
+	if (held !== undefined && held < t.scenes.length && looksLike(t.scenes[held], t)) return held;
+	delete frame.scenes[t.entity];
 
 	const lit = !!t.on;
 	const want = lit ? rgbOf(t.colour) : null;
@@ -869,6 +874,24 @@ function sceneCursor(t) {
 	// A poor match is still the closest thing to the truth available; only fall back to the start of
 	// the list when nothing was comparable at all.
 	return best >= 0 ? best : 0;
+}
+
+// Whether the light could plausibly be showing this scene right now. Generous on colour, because a
+// bulb never reports back exactly what it was asked for, and generous on brightness for the same
+// reason — the question is "is this still the scene", not "is this an exact reproduction".
+function looksLike(scene, t) {
+	if (!!scene.turns_on !== !!t.on) return false;
+	if (!t.on) return true;
+
+	const a = rgbOf(scene.colour);
+	const b = rgbOf(t.colour);
+	if (a && b) {
+		const d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+		if (d > 40 * 40) return false;
+	}
+	if (scene.brightness != null && t.brightness != null &&
+	    Math.abs(scene.brightness - t.brightness) > 8) return false;
+	return true;
 }
 
 function rgbOf(hex) {
