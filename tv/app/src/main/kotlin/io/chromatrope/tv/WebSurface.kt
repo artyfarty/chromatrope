@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -23,7 +24,7 @@ import android.webkit.WebViewClient
  */
 @SuppressLint("SetJavaScriptEnabled")
 class WebSurface(
-    context: Context,
+    private val context: Context,
     url: String,
     private val onEngine: (String) -> Unit,
 ) : FrameSurface {
@@ -67,7 +68,26 @@ class WebSurface(
 
     init {
         web.addJavascriptInterface(Host(), "ChromatropeHost")
+        handToPage(url)
         web.loadUrl(url)
+    }
+
+    /**
+     * Gives the page this screen's credential, if it already has one.
+     *
+     * The two renderers keep it in different places — a cookie jar and the app's preferences — and
+     * a screen that switched from one to the other would otherwise ask to be paired again and
+     * leave an orphaned entry behind. Whichever one is running, this is the same screen.
+     */
+    private fun handToPage(url: String) {
+        val token = Config.token(context) ?: return
+        val jar = CookieManager.getInstance()
+        jar.setAcceptCookie(true)
+        // A decade, matching what the brain sets. Path and lifetime have to be spelled out: a
+        // cookie written without them is a session cookie, and a television that has to be paired
+        // again after every reboot is worse than one that was never paired.
+        jar.setCookie(url, "chromatrope_device=$token; Path=/; Max-Age=${10 * 365 * 24 * 3600}")
+        jar.flush()
     }
 
     /**
@@ -87,6 +107,12 @@ class WebSurface(
         @JavascriptInterface
         fun setEngine(name: String) {
             main.post { onEngine(name) }
+        }
+
+        /** The page has just been let in. Keep it where the other renderer will look. */
+        @JavascriptInterface
+        fun setToken(token: String) {
+            main.post { Config.setToken(context, token) }
         }
     }
 

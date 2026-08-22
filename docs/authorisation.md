@@ -86,6 +86,12 @@ browser being a photo frame — an `<img>` cannot be given a header, and the pla
 photographs with one. Deliberately **not** a query parameter: those end up in access logs and
 `Referer` headers, and this one lasts for years.
 
+**One screen, one token, whichever renderer is running.** The web player keeps it in the WebView's
+cookie jar and the native renderer in the app's preferences, so the Android shell copies it between
+them — the page reports it over the bridge when it is let in, and the shell seeds the cookie when it
+starts a WebView. Without that, changing renderer would ask for a fresh pairing and leave an
+orphaned entry in **Screens** for a television that still works.
+
 Someone holding a device token can watch the library go past and turn the heating up. They cannot
 read the settings, enumerate albums, or pair another screen. Revoke it in **Screens** and it stops
 on the very next request.

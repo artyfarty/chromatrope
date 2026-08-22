@@ -45,10 +45,11 @@ the widgets do — and only the page knows which of those is true.
 thermostat* while the page is interactive and *wake the television up* otherwise.
 `evaluateJavascript` answers asynchronously while `dispatchKeyEvent` has to decide now, so the page
 tells the shell when the mode changes — `ChromatropeHost.setInteractive(bool)` — and the shell
-remembers. The bridge has one other method, `setEngine(name)`: a page cannot replace itself with a
-native renderer, so it says which one the brain wants and the shell does the swap. Two methods,
-nothing else exposed — the less of the host a page can reach, the less a compromised brain could do
-with it.
+remembers. Two other methods, and no more: `setEngine(name)`, because a page cannot replace itself
+with a native renderer and has to ask the shell to; and `setToken(token)`, so that a screen let in
+while running the web player is still the same screen if it later switches to the native one. Three
+methods, nothing else exposed — the less of the host a page can reach, the less a compromised brain
+could do with it.
 
 The interactive mode itself is [widgets.md](widgets.md).
 

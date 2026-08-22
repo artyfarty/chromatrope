@@ -190,7 +190,11 @@ async function pairUp() {
 		if (answer.status !== 'approved') {
 			return void setTimeout(poll, asked.interval * 1000);
 		}
-		// The token arrived as a cookie; there is nothing to keep here. Start playing.
+		// The token arrived as a cookie, which is all a browser needs. The Android shell is told
+		// as well, so that a screen which later switches to the native renderer is still the same
+		// screen: the two keep credentials in different places, and without this, changing
+		// renderer would mean pairing again and leaving an orphaned entry behind.
+		host('setToken', answer.token);
 		$('frame-pair').classList.remove('on');
 		frameStart().catch(() => setTimeout(() => frameStart().catch(() => {}), 15000));
 	};
