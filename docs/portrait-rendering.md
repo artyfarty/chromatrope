@@ -138,3 +138,47 @@ natural rather than special-cased:
   which is also the simplest useful collage and a good first exercise of the layout engine.
 - **Backdrop fill** — instead of black bars, a blurred, darkened enlargement of the same image or a
   wash of its dominant colour, computed once by the brain and shipped as a render hint.
+
+## The pan is capped by what the photograph can resolve
+
+Filling a 1080p television with a portrait taken on a 2012 telephone means showing 960 pixels across
+1920, and panning through that magnifies the softness rather than the picture. Measured across a
+200-slot plan of the reference library, the enlargement needed to fill the screen:
+
+| source | example asset | needed |
+| --- | --- | ---: |
+| film scans | 10064×6689 | 0.19× — being *reduced* |
+| modern phone | 4032×3024 | 0.44× |
+| Швейцария 2017 (portraits) | 2448×3264 | up to 1.5× |
+| the 960×1280 telephone era | 960×1280 | 2.0× |
+| the astro album | 152×152 | **12.6×** |
+
+Two settings, both on the frame:
+
+- **`pan_max_upscale`** (default 1.5) — above this the photograph is shown in a **narrower column**:
+  still panned, still moving, but at a scale its own pixels support, with the backdrop either side.
+- **`pan_min_width`** (default 0.55, as a fraction of the intended size) — below this there is no
+  column worth panning through, so the photograph is shown whole and held still. A pan across a strip
+  down the middle of the screen is fidgeting, not motion.
+
+Zero on the first turns the whole thing off. It disables the cap rather than forbidding all motion,
+because somebody who does not want this should be able to say so.
+
+At the defaults, on a 200-slot plan of the real library: **189 full-width pans, 10 narrowed columns,
+1 held still** — which is the intervention being as small as it should be. The one held still is the
+astro album, and no arithmetic saves a 152-pixel asset; that one is a question for the pool filters,
+not for the pan.
+
+The arithmetic, given a photograph W×H on a screen of Wd×Hd device pixels:
+
+```
+fitted = imgAspect > screenAspect ? Wd/W : Hd/H     // enlargement when merely fitted inside
+room   = pan_max_upscale / fitted                    // the largest scale within the cap
+```
+
+`fitted` uses the *device* pixels, not CSS pixels: a 960-CSS-pixel viewport at dpr 2 is showing 1920
+real ones, and the softness is a property of the real ones.
+
+The console's preview cards carry the number, measured against whatever a screen last reported its
+own size to be rather than against the laptop looking at the console — so the classification is
+something to look at rather than something to take on trust.
