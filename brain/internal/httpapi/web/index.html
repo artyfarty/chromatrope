@@ -43,13 +43,12 @@
 	.status { color: var(--ink-dim); font-size: 13px; display: flex; gap: 18px; flex-wrap: wrap; }
 	.status b { color: var(--ink); font-weight: 600; }
 
-	main { display: grid; grid-template-columns: 320px 1fr; gap: 0; align-items: start; }
-	@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+	main { display: block; }
 
-	aside {
-		padding: 20px 24px; border-right: 1px solid var(--line);
-		position: sticky; top: 0; max-height: 100vh; overflow-y: auto;
-	}
+	/* The settings were a sidebar, which meant a third of every other tab was given to controls
+	   nobody was looking at. As a tab of their own they get the width to be several columns. */
+	.settings { columns: 300px; column-gap: 32px; padding-bottom: 20px; }
+	.settings section { break-inside: avoid; margin-bottom: 26px; }
 	section { margin-bottom: 26px; }
 	h2 {
 		font-size: 11px; text-transform: uppercase; letter-spacing: .12em;
@@ -228,7 +227,20 @@
 </header>
 
 <main>
-	<aside>
+	<div class="content">
+		<div class="tabs">
+			<button data-tab="plan" class="on">Preview</button>
+			<button data-tab="albums">Albums</button>
+			<button data-tab="overlay">Overlay</button>
+			<button data-tab="buckets">Weights</button>
+			<button data-tab="faces">Faces</button>
+			<button data-tab="verdicts">Kept &amp; binned</button>
+			<button data-tab="settings">Settings</button>
+		</div>
+		<div id="notices"></div>
+		<!-- Not rebuilt on a tab switch, only hidden: saving reads every control at once, so they
+		     all have to stay in the document however far away the person has navigated. -->
+		<div class="settings" id="settings" hidden>
 		<section>
 			<h2>Sources</h2>
 			<label class="check">
@@ -414,21 +426,10 @@
 		</section>
 
 	</aside>
-
-	<div class="content">
-		<div class="tabs">
-			<button data-tab="plan" class="on">Preview</button>
-			<button data-tab="albums">Albums</button>
-			<button data-tab="overlay">Overlay</button>
-			<button data-tab="buckets">Weights</button>
-			<button data-tab="faces">Faces</button>
-			<button data-tab="verdicts">Kept &amp; binned</button>
 		</div>
-		<div id="notices"></div>
 		<div id="panel"></div>
 	</div>
 </main>
-
 <div class="frame" id="frame">
 	<div class="layer" id="layer-a"></div>
 	<div class="layer" id="layer-b"></div>
@@ -1232,6 +1233,10 @@ async function showBuckets() {
 	previewShares();
 }
 
+// The settings are markup rather than a render: they live in the document from the start so that
+// saving can read every control at once, whichever tab somebody happens to be looking at.
+async function showSettings() {}
+
 // Who is in the library, and how much of the wall each of them gets.
 //
 // The same shape as the album weights: a multiplier where 0 means never, so a ban is the bottom of
@@ -1368,7 +1373,8 @@ async function render() {
 	state.busy = true;
 	try {
 		await ({ plan: showPlan, albums: showAlbums, overlay: showOverlay,
-		         buckets: showBuckets, verdicts: showVerdicts })[state.tab]();
+		         buckets: showBuckets, faces: showFaces, verdicts: showVerdicts,
+		         settings: showSettings })[state.tab]();
 		if (state.mediaOK) notice('');
 	} catch (err) {
 		notice(err.message, true);
@@ -1434,6 +1440,10 @@ function selectTab(name, redraw = true) {
 	buttons.forEach((b) => b.classList.toggle('on', b === wanted));
 	state.tab = wanted.dataset.tab;
 	localStorage.setItem('chromatrope-tab', state.tab);
+
+	// Shown and hidden rather than built and thrown away — see the markup.
+	$('settings').hidden = state.tab !== 'settings';
+	$('panel').hidden = state.tab === 'settings';
 	if (redraw) render();
 }
 
