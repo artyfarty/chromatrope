@@ -291,13 +291,13 @@ func (p *Planner) BucketView(ctx context.Context) ([]selection.Bucket, error) {
 // place they can be seen at all.
 //
 // Ordered by capture time, because that is the order the photographs happened in.
-func (p *Planner) Neighbours(ctx context.Context, bucketKey, assetID string, span int) ([]immich.Asset, int, error) {
+func (p *Planner) Neighbours(ctx context.Context, bucketKey, assetID string, span int) (Strip, error) {
 	if span <= 0 {
 		span = 40
 	}
-	_, assets, _, err := p.Library(ctx)
+	albums, assets, _, err := p.Library(ctx)
 	if err != nil {
-		return nil, 0, err
+		return Strip{}, err
 	}
 
 	inSource := make([]immich.Asset, 0, 256)
@@ -307,7 +307,7 @@ func (p *Planner) Neighbours(ctx context.Context, bucketKey, assetID string, spa
 		}
 	}
 	if len(inSource) == 0 {
-		return nil, 0, fmt.Errorf("no photographs in %q", bucketKey)
+		return Strip{}, fmt.Errorf("no photographs in %q", bucketKey)
 	}
 	sort.Slice(inSource, func(i, j int) bool { return inSource[i].TakenAt.Before(inSource[j].TakenAt) })
 
@@ -331,7 +331,45 @@ func (p *Planner) Neighbours(ctx context.Context, bucketKey, assetID string, spa
 		to = len(inSource)
 		from = max(0, to-span)
 	}
-	return inSource[from:to], at - from, nil
+	window := inSource[from:to]
+
+	// Faces come along, because a frame stepped onto from the strip is shown exactly as the
+	// slideshow would show it — filled, panned and biased at the subject. Without them the pan would
+	// behave differently here than anywhere else, for no reason a viewer could work out.
+	ids := make([]string, 0, len(window))
+	for _, a := range window {
+		ids = append(ids, a.ID)
+	}
+	faces, err := p.src.Faces(ctx, ids)
+	if err != nil {
+		return Strip{}, err
+	}
+
+	name := bucketKey
+	for _, al := range albums {
+		if al.ID == bucketKey {
+			name = al.Name
+			break
+		}
+	}
+
+	return Strip{
+		Source: bucketKey,
+		Name:   name,
+		Assets: window,
+		Faces:  faces,
+		At:     at - from,
+	}, nil
+}
+
+// Strip is a window of one source, with everything a frame needs to show any of it.
+type Strip struct {
+	Source string
+	Name   string
+	Assets []immich.Asset
+	Faces  map[string][]immich.Face
+	// At is where the photograph asked about sits within the window.
+	At int
 }
 
 // belongsTo reports whether an asset is in a bucket, which is an album for a real one and a pool for

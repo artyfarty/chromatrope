@@ -244,18 +244,14 @@ function frameNext(step) {
 	if (upcoming) new Image().src = upcoming.media.preview;
 }
 
-function frameRender(slot, opts = {}) {
+function frameRender(slot) {
 	const f = frame.settings;
 	const el = frame.layer ? $('layer-b') : $('layer-a');
 	const other = frame.layer ? $('layer-a') : $('layer-b');
 	frame.layer ^= 1;
 
 	const url = slot.media.preview;
-	// A photograph somebody is deliberately looking at holds still: a Ken Burns pan across the frame
-	// they just stepped onto in the filmstrip would be fighting them for control of it.
-	const move = opts.still
-		? { from: 'none', to: 'none', seconds: 0, fills: false }
-		: planMotion(slot, f);
+	const move = planMotion(slot, f);
 
 	el.innerHTML = `
 		${f.backdrop === 'blur' && !move.fills ? `<div class="backdrop" style="background-image:url('${url}')"></div>` : ''}
@@ -1092,15 +1088,43 @@ async function openStrip() {
 
 function closeStrip() {
 	if (!frame.strip) return;
-	// Back to the photograph the slideshow was on, and back to its clock.
-	const returning = frame.strip.from;
+
+	const from = frame.strip.from;
+	const chosen = frame.strip.frames[frame.strip.at];
 	frame.strip = null;
+	clearTimeout(frame.stripRender);
 	$('frame-strip').classList.remove('on');
 	$('frame').classList.remove('browsing');
 	clearTimeout(frame.idle);
 	if (!frame.interactive) host('setInteractive', false);
 
-	frame.i = returning - 1;
+	// The photograph somebody stopped on gets a turn of its own, as though the slideshow had chosen
+	// it — a full dwell, its own caption, and the next slot after it is the one that was coming
+	// anyway. Ending a deliberate act by snapping back to what was on screen before would throw
+	// away the only thing the viewer actually did.
+	//
+	// It is spliced into the plan rather than shown outside it, so everything downstream — the
+	// dwell timer, the prefetch of the next photograph, what the menu acts on — needs no notion of
+	// a frame that is on screen without being in the plan.
+	const moved = chosen && frame.slots[from] && chosen.asset_id !== frame.slots[from].asset_id;
+	if (moved) {
+		frame.slots.splice(from + 1, 0, { ...chosen, pool: frame.slots[from].pool, why: {} });
+		if (chosen.verdict) frame.verdicts[chosen.asset_id] = chosen.verdict;
+		// It was displayed, and history records what was displayed rather than what was planned.
+		if (kiosk) {
+			api('/api/shown', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					device: deviceName(), asset_id: chosen.asset_id, source: chosen.source,
+				}),
+			}).catch(() => {});
+		}
+	}
+
+	// Having moved, the next slot is the one just spliced in; having not, it is the photograph that
+	// was on screen before, given its dwell back.
+	frame.i = moved ? from : from - 1;
 	frameNext(1);
 }
 
@@ -1145,20 +1169,17 @@ function renderStrip(animate = true) {
 
 	const at = strip.frames[strip.at];
 
-	// The rail answers the key immediately; the photograph catches up when the hand stops.
+	// Shown exactly as the slideshow would show it — filled, panned, biased at its faces. Browsing
+	// is not a different way of looking at a photograph, it is looking at the photographs in a
+	// different order; a frame that looked one way here and another way a moment later would be the
+	// interface disagreeing with itself.
 	//
-	// Each big frame is a preview-sized image fetched, decoded and cross-faded across two
-	// full-screen layers. Holding the arrow otherwise starts one of those per press and the
-	// television spends the whole sweep compositing pictures nobody looked at — which is what makes
-	// scrolling feel heavy while the thumbnails themselves are 11 kB each.
+	// The rail answers the key immediately and the photograph catches up when the hand stops. Each
+	// big frame is a preview-sized image fetched, decoded and cross-faded across two full-screen
+	// layers; holding the arrow otherwise starts one per press and the television spends the whole
+	// sweep compositing pictures nobody looked at.
 	clearTimeout(frame.stripRender);
-	const show = () => frameRender({
-		...at,
-		source: frame.current.source,
-		source_key: frame.current.source_key,
-		city: frame.current.city,
-		country: frame.current.country,
-	}, { still: true });
+	const show = () => frameRender(at);
 	if (animate) frame.stripRender = setTimeout(show, 180);
 	else show();
 

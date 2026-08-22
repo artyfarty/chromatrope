@@ -157,26 +157,53 @@ func (s *Server) strip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	assets, at, err := s.planner.Neighbours(r.Context(), source, assetID, intParam(r, "n", 40))
+	strip, err := s.planner.Neighbours(r.Context(), source, assetID, intParam(r, "n", 40))
 	if err != nil {
 		fail(w, http.StatusNotFound, err)
 		return
 	}
 
-	frames := make([]map[string]any, 0, len(assets))
-	for _, a := range assets {
-		frames = append(frames, map[string]any{
-			"asset_id":  a.ID,
-			"taken_at":  a.TakenAt,
-			"width":     a.Width,
-			"height":    a.Height,
-			"portrait":  a.IsPortrait(),
-			"thumbhash": encodeThumbHash(a.ThumbHash),
+	// A photograph stepped onto from the strip becomes the slot the slideshow is showing, so each
+	// frame carries what a slot carries: the caption reads its place and date, the pan aims at its
+	// faces, and the action menu knows what has already been said about it.
+	verdicts, err := s.hist.Verdicts(r.Context(), "")
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	said := make(map[string]string, len(verdicts))
+	for _, v := range verdicts {
+		said[v.AssetID] = v.Verdict
+	}
+
+	frames := make([]map[string]any, 0, len(strip.Assets))
+	for _, a := range strip.Assets {
+		item := map[string]any{
+			"asset_id":   a.ID,
+			"source":     strip.Name,
+			"source_key": strip.Source,
+			"taken_at":   a.TakenAt,
+			"city":       a.City,
+			"country":    a.Country,
+			"width":      a.Width,
+			"height":     a.Height,
+			"portrait":   a.IsPortrait(),
+			"thumbhash":  encodeThumbHash(a.ThumbHash),
+			"verdict":    said[a.ID],
 			"media": map[string]any{
 				"preview":   "/media/" + a.ID + "?size=preview",
 				"thumbnail": "/media/" + a.ID + "?size=thumbnail",
 			},
-		})
+		}
+		boxes := []face{}
+		for _, f := range strip.Faces[a.ID] {
+			x, y, fw, fh := f.Rect()
+			boxes = append(boxes, face{X: x, Y: y, W: fw, H: fh, Area: f.Area()})
+		}
+		item["faces"] = boxes
+		frames = append(frames, item)
 	}
-	ok(w, map[string]any{"source": source, "at": at, "frames": frames})
+	ok(w, map[string]any{
+		"source": strip.Source, "name": strip.Name, "at": strip.At, "frames": frames,
+	})
 }
