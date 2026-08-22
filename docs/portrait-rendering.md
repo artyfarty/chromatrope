@@ -182,3 +182,41 @@ real ones, and the softness is a property of the real ones.
 The console's preview cards carry the number, measured against whatever a screen last reported its
 own size to be rather than against the laptop looking at the console — so the classification is
 something to look at rather than something to take on trust.
+
+## Two portraits at once
+
+A portrait on a sixteen-by-nine screen has two bad options and no good one: cropped to a third of
+itself, or shown as a column between two blurred margins. Two of them side by side is the
+arrangement the shape was asking for — each gets a half-screen frame of aspect 0.89 against a
+portrait's 0.75, so almost nothing is cut and nothing is padded.
+
+**Which second one depends on what the album is**, because "another photograph from here" means
+different things in different albums:
+
+| the album | the partner | why |
+| --- | --- | --- |
+| has a burst cluster containing it | another frame of that moment | two frames of the same instant belong together more than anything else could |
+| is a **collection** (spans years) | the photograph next to it in time | a collection's photographs are only related by being near each other; the neighbour *is* the relation |
+| is an **event** (one afternoon) | any other portrait from it | every photograph in an event is already about the same thing, so the temporal neighbour would only ever be the frame taken four seconds later — which is the burst case again |
+
+The event/collection split is the same `event_spread_days` the sampler weights on, so there is one
+definition of what an album is rather than two that can disagree.
+
+**The two pan in opposite directions.** Both drifting the same way reads as one wide picture sliding
+past; against each other it reads as two, which is what it is.
+
+A partner counts as drawn, so the same photograph never appears twice in one batch — once beside
+another and once alone would read as a mistake.
+
+### A slot is a row of panes
+
+One pane ordinarily, two for a pair. Nothing downstream has to know which it is: a pair is not a
+special case of a slot, it is a slot with two panes in it. The resolution cap above then measures
+against the pane's own share of the screen rather than the whole of it — half a screen needs half the
+pixels, and a portrait that cannot fill a television may fill a column of one nicely.
+
+How often is `pair_portraits`, from never to always, defaulting to half. A wall of diptychs is its
+own kind of monotony.
+
+**Not yet paired:** the action menu acts on the first of the two. Judging the right half of a diptych
+needs the same selector the face work will need, and is waiting on it.
