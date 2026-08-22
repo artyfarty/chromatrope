@@ -52,3 +52,9 @@ dist/
 # Deployment secrets and host-specific env
 /deploy/config.yaml
 /deploy/.env
+
+# Android build workspace artefacts
+/tv/build/
+/tv/app/build/
+/tv/.gradle/
+/tv/local.properties

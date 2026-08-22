@@ -916,6 +916,14 @@ function deviceName() {
 	return id;
 }
 
+// Named, because the host application calls it: a television's directional pad arrives as key
+// events to the app, not to the page, so the shell forwards them by name.
+function framePause() {
+	frame.paused = !frame.paused;
+	$('frame').classList.toggle('paused', frame.paused);
+	if (frame.paused) clearTimeout(frame.timer); else frameNext(1);
+}
+
 function frameStop() {
 	// On a television there is nothing to go back to, so leaving simply starts again.
 	if (kiosk) {
@@ -1094,9 +1102,7 @@ document.addEventListener('keydown', (e) => {
 	else if (e.key === 'ArrowLeft') frameNext(-1);
 	else if (e.key === ' ') {
 		e.preventDefault();
-		frame.paused = !frame.paused;
-		$('frame').classList.toggle('paused', frame.paused);
-		if (frame.paused) clearTimeout(frame.timer); else frameNext(1);
+		framePause();
 	}
 });
 

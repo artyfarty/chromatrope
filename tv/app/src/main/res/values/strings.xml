@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="app_name">chromatrope</string>
+	<string name="dream_name">chromatrope photo frame</string>
+	<string name="setup_hint">Not configured yet.\n\nadb shell am start -n %1$s/io.chromatrope.tv.FrameActivity -e url http://your-brain:8477</string>
+</resources>
