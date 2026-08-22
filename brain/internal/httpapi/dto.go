@@ -153,6 +153,13 @@ func planDTO(slots []playlist.Slot, diag playlist.Diagnostics, frame config.Fram
 	return out
 }
 
+func manualWeight(manual map[string]float64, key string) float64 {
+	if w, ok := manual[key]; ok {
+		return w
+	}
+	return 1
+}
+
 type bucket struct {
 	Key     string  `json:"key"`
 	Name    string  `json:"name"`
@@ -164,10 +171,11 @@ type bucket struct {
 	Spread  int     `json:"spread_days"`
 	Weight  float64 `json:"weight"`
 	Share   float64 `json:"share"`
+	Manual  float64 `json:"manual"`
 	Event   bool    `json:"event"`
 }
 
-func bucketsDTO(buckets []selection.Bucket, eventSpreadDays int) []bucket {
+func bucketsDTO(buckets []selection.Bucket, eventSpreadDays int, manual map[string]float64) []bucket {
 	total := 0.0
 	for _, b := range buckets {
 		total += b.Weight
@@ -190,6 +198,7 @@ func bucketsDTO(buckets []selection.Bucket, eventSpreadDays int) []bucket {
 			Spread:  b.SpreadDays,
 			Weight:  b.Weight,
 			Share:   share,
+			Manual:  manualWeight(manual, b.Key),
 			// Reported rather than recomputed in the browser: the threshold that decides this is a
 			// setting, and two places deciding it separately is how they drift apart.
 			Event: eventSpreadDays > 0 && b.SpreadDays <= eventSpreadDays,

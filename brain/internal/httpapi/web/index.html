@@ -148,6 +148,11 @@
 	.album .who { padding: 8px 10px; font-size: 12px; }
 	.album .who .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.album .who .s { color: var(--ink-dim); display: flex; justify-content: space-between; gap: 6px; }
+	.album .boost { display: flex; align-items: center; gap: 6px; padding: 0 10px 9px; }
+	.album .boost input { flex: 1; accent-color: var(--accent); }
+	.album .boost .x { font-size: 11px; color: var(--ink-dim); min-width: 30px; text-align: right;
+	                   font-variant-numeric: tabular-nums; }
+	.album .boost .x.tuned { color: var(--accent); }
 
 	.notice { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent);
 	          border-radius: 4px; background: var(--panel); margin-bottom: 16px; font-size: 13px; }
@@ -415,6 +420,7 @@ function readSettings() {
 	if (state.albumSelection) {
 		s.sources.album_ids = state.albumSelection.all ? [] : [...state.albumSelection.ids];
 	}
+	if (state.albumWeights) s.album_weights = state.albumWeights;
 	return s;
 }
 
@@ -576,8 +582,11 @@ async function showAlbums() {
 	}
 	const sel = state.albumSelection;
 
+	// Manual multipliers live alongside the selection until Save, like the ticks do.
+	if (!state.albumWeights) state.albumWeights = { ...(state.settings.album_weights || {}) };
 	const cards = albums.map((a) => {
 		const on = sel.ids.has(a.id);
+		const boost = state.albumWeights[a.id] ?? 1;
 		const cover = a.cover
 			? `<img loading="lazy" src="${a.cover}" alt="">`
 			: '';
@@ -590,6 +599,10 @@ async function showAlbums() {
 					<span>${a.assets.toLocaleString()} photos</span>
 					<span>${a.latest ? a.latest.slice(0, 7) : ''}</span>
 				</div>
+			</div>
+			<div class="boost" title="Airtime multiplier: 1 leaves the computed weight alone, 0 never shows it">
+				<input type="range" min="0" max="3" step="0.1" data-boost="${a.id}" value="${boost}">
+				<span class="x ${boost !== 1 ? 'tuned' : ''}" data-boost-label="${a.id}">×${boost.toFixed(1)}</span>
 			</div>
 		</label>`;
 	}).join('');
@@ -622,6 +635,21 @@ async function showAlbums() {
 		e.target.closest('[data-album-card]').classList.toggle('on', e.target.checked);
 		refreshCount();
 	});
+	$('album-grid').addEventListener('input', (e) => {
+		const id = e.target.dataset.boost;
+		if (!id) return;
+		const v = parseFloat(e.target.value);
+		const label = document.querySelector(`[data-boost-label="${id}"]`);
+		label.textContent = '×' + v.toFixed(1);
+		label.classList.toggle('tuned', v !== 1);
+		// Only remember deviations, so the stored settings stay a list of decisions rather than a
+		// row per album.
+		if (v === 1) delete state.albumWeights[id]; else state.albumWeights[id] = v;
+	});
+	// A slider inside a <label> would otherwise toggle the checkbox on every drag.
+	$('album-grid').addEventListener('click', (e) => {
+		if (e.target.dataset.boost) e.preventDefault();
+	});
 	$('album-all').addEventListener('click', () => setAll(true));
 	$('album-none').addEventListener('click', () => setAll(false));
 	$('album-filter').addEventListener('input', (e) => {
@@ -643,6 +671,7 @@ async function showBuckets() {
 			<td>${b.assets.toLocaleString()}</td>
 			<td>${b.moments.toLocaleString()}</td>
 			<td>${b.spread_days.toLocaleString()} d</td>
+			<td>${b.manual && b.manual !== 1 ? `×${b.manual.toFixed(1)}` : ''}</td>
 			<td>${(b.share * 100).toFixed(2)}%</td>
 			<td style="width:120px"><div class="bar" style="width:${(b.share / max) * 100}%"></div></td>
 		</tr>`).join('');
@@ -651,7 +680,7 @@ async function showBuckets() {
 		<div class="diag"><span><b>${buckets.length}</b> sources the sampler draws from</span></div>
 		<table>
 			<thead><tr>
-				<th>Source</th><th>Shape</th><th>Photos</th><th>Moments</th><th>Spread</th><th>Share</th><th></th>
+				<th>Source</th><th>Shape</th><th>Photos</th><th>Moments</th><th>Spread</th><th>Boost</th><th>Share</th><th></th>
 			</tr></thead>
 			<tbody>${rows}</tbody>
 		</table>`;
@@ -684,6 +713,7 @@ async function save() {
 			body: JSON.stringify(readFrame()),
 		}));
 		state.albumSelection = null; // re-derive from what the server actually stored
+		state.albumWeights = null;
 		await loadStatus();
 		await render();
 	} catch (err) {

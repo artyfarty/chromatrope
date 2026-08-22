@@ -48,6 +48,11 @@ type Options struct {
 	// PoolWeights scales whole pools against each other. A missing entry means 1.
 	PoolWeights map[immich.Pool]float64
 
+	// BucketWeights is a hand multiplier per individual source, keyed by album id or pool name.
+	// The arithmetic is a model of what should get airtime; this is where a person overrules it for
+	// one album without arguing with the model itself.
+	BucketWeights map[string]float64
+
 	// AvoidRepeatWindow is how many recent picks to remember so the same burst does not come back
 	// immediately. This is a within-session courtesy; real cross-device history is the brain's
 	// persistent store.
@@ -316,6 +321,9 @@ func (o Options) weigh(b Bucket) float64 {
 		w *= 1 - clamp(o.EventDamping, 0, 1)
 	}
 	if scale, ok := o.PoolWeights[b.Kind]; ok {
+		w *= scale
+	}
+	if scale, ok := o.BucketWeights[b.Key]; ok {
 		w *= scale
 	}
 	return w

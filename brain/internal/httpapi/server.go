@@ -126,12 +126,13 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 // buckets explains what the sampler believes about the library: what it will draw from, how often,
 // and why. This is the view that makes the weighting arithmetic arguable rather than mysterious.
 func (s *Server) buckets(w http.ResponseWriter, r *http.Request) {
+	sel := s.planner.Settings()
 	buckets, err := s.planner.BucketView(r.Context())
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	ok(w, bucketsDTO(buckets, s.planner.Settings().EventSpreadDays))
+	ok(w, bucketsDTO(buckets, sel.EventSpreadDays, sel.AlbumWeights))
 }
 
 // albums lists every album the viewers can see, marked with whether it is currently selected. This

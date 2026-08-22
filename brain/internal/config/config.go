@@ -98,6 +98,9 @@ type Selection struct {
 	EventDamping       float64            `yaml:"event_damping" json:"event_damping"`
 	AvoidRepeatWindow  int                `yaml:"avoid_repeat_window" json:"avoid_repeat_window"`
 	Pools              map[string]float64 `yaml:"pools" json:"pools"`
+	// AlbumWeights is a manual multiplier per source, keyed by album id or pool name. 1 leaves the
+	// computed weight alone; anything else is somebody overruling the model for one album.
+	AlbumWeights map[string]float64 `yaml:"album_weights" json:"album_weights"`
 
 	Sources Sources `yaml:"sources" json:"sources"`
 
@@ -123,6 +126,7 @@ func (s Selection) Options() selection.Options {
 		EventSpreadDays:   s.EventSpreadDays,
 		EventDamping:      s.EventDamping,
 		PoolWeights:       pools,
+		BucketWeights:     s.AlbumWeights,
 		AvoidRepeatWindow: s.AvoidRepeatWindow,
 	}
 }
@@ -315,6 +319,11 @@ func (s *Selection) Normalise() {
 		s.Diversity.Neighbours = 0
 	}
 	s.Diversity.MaxDistance = clamp(s.Diversity.MaxDistance, 0, 1)
+	for id, w := range s.AlbumWeights {
+		// A zero multiplier is a legitimate "never show this", but a negative one would make the
+		// weighted draw walk off the end of its own total.
+		s.AlbumWeights[id] = clamp(w, 0, 10)
+	}
 }
 
 func clamp(v, lo, hi float64) float64 {
