@@ -33,8 +33,25 @@ android {
 		sourceCompatibility = JavaVersion.VERSION_17
 		targetCompatibility = JavaVersion.VERSION_17
 	}
+
+	testOptions {
+		unitTests {
+			// The tests here are about arithmetic, not about Android. Anything of the platform that
+			// does wander into one should answer blandly rather than throw.
+			isReturnDefaultValues = true
+		}
+	}
 }
 
-// No dependencies on purpose. A DreamService hosting a WebView needs nothing from AndroidX, and an
-// empty dependency list is one fewer thing to keep current on a device that runs unattended.
-dependencies {}
+// Nothing ships with a dependency.
+//
+// The native renderer draws with the View system and loads its own bitmaps, which is a deliberate
+// choice and not an oversight: this client exists to run on hardware a WebView is too heavy for,
+// and an APK that carries a UI toolkit and an image library to draw two ImageViews and a caption is
+// pulling in the opposite direction. See docs/adr/0001-rendering-engine.md.
+//
+// The one exception never reaches a device: the pan arithmetic is the look of the thing and it is
+// pure enough to check on a desktop.
+dependencies {
+	testImplementation("junit:junit:4.13.2")
+}

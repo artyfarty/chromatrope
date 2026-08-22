@@ -2,14 +2,10 @@ package io.chromatrope.tv
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
-import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import android.webkit.WebView
-import android.widget.TextView
 
 /**
  * The player as an ordinary full-screen app.
@@ -20,7 +16,7 @@ import android.widget.TextView
  */
 class FrameActivity : Activity() {
 
-    private var web: WebView? = null
+    private var host: FrameHost? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,30 +25,38 @@ class FrameActivity : Activity() {
 
         // Configuration arrives by intent so a device can be set up over adb without a keyboard:
         //   am start -n <pkg>/.FrameActivity -e url http://host:8477 [-e device living-room]
+        //                                    [-e engine native|web|auto]
         intent?.getStringExtra("url")?.let { Config.setBaseUrl(this, it) }
         intent?.getStringExtra("device")?.let { Config.setDeviceName(this, it) }
+        intent?.getStringExtra("engine")?.let { Config.setPinnedEngine(this, it) }
 
-        val url = Config.frameUrl(this)
-        if (url == null) {
-            setContentView(setupMessage())
+        val frame = FrameHost(this)
+        if (!frame.begin()) {
+            setContentView(frame.setupMessage())
             return
         }
+        host = frame
+        setContentView(frame.container)
+    }
 
-        val view = FrameView.create(this)
-        web = view
-        setContentView(view)
-        view.loadUrl(url)
+    override fun onResume() {
+        super.onResume()
+        host?.resume()
+    }
+
+    override fun onPause() {
+        host?.pause()
+        super.onPause()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        val view = web
-        if (view != null && FrameView.handleKey(view, keyCode)) return true
+        if (host?.handleKey(keyCode) == true) return true
         return super.onKeyDown(keyCode, event)
     }
 
     override fun onDestroy() {
-        web?.let { FrameView.destroy(it) }
-        web = null
+        host?.destroy()
+        host = null
         super.onDestroy()
     }
 
@@ -66,19 +70,6 @@ class FrameActivity : Activity() {
                 or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             )
-    }
-
-    /**
-     * Shown before anyone has said where the brain is. A television cannot reasonably be typed
-     * into, so this explains the one adb command that configures it rather than pretending to be a
-     * settings screen.
-     */
-    private fun setupMessage(): View = TextView(this).apply {
-        setBackgroundColor(Color.BLACK)
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
-        textSize = 18f
-        text = getString(R.string.setup_hint, packageName)
     }
 
     companion object {

@@ -1,9 +1,60 @@
 package config
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
+
+// An engine nobody has heard of has to become the one every client can run. A screen that cannot
+// make sense of this setting is a screen showing a black rectangle, and the fallback that always
+// works is the web player.
+func TestAnUnknownEngineFallsBackToTheOneEverybodyHas(t *testing.T) {
+	if Engines[0] != "web" {
+		t.Fatalf("the fallback engine is %q, which not every client can run", Engines[0])
+	}
+	for _, given := range []string{"", "native ", "NATIVE", "flash"} {
+		f := FrameDefaults()
+		f.Engine = given
+		f.Normalise()
+		if f.Engine != "web" {
+			t.Errorf("engine %q normalised to %q rather than to the fallback", given, f.Engine)
+		}
+	}
+
+	f := FrameDefaults()
+	f.Engine = "native"
+	f.Normalise()
+	if f.Engine != "native" {
+		t.Error("a real engine was normalised away")
+	}
+}
+
+// What an engine cannot draw is stated by the brain, so the console can say so where somebody is
+// placing a widget rather than leaving them to find out by looking at the wall.
+func TestTheBrainSaysWhatTheNativeEngineWillNotDraw(t *testing.T) {
+	if len(EngineOmits("web")) != 0 {
+		t.Errorf("the web engine claims to omit %v", EngineOmits("web"))
+	}
+
+	omitted := EngineOmits("native")
+	if len(omitted) == 0 {
+		t.Fatal("the native engine omits nothing, which it certainly does")
+	}
+	// Every name has to be a widget type, or the console is greying out something that does not
+	// exist and the real tile goes on being silently dropped.
+	for _, name := range omitted {
+		if !widgetTypes[name] {
+			t.Errorf("the native engine omits %q, which is not a widget type", name)
+		}
+	}
+	// And the ones a photo frame is mostly made of have to survive, or "native" is not a renderer.
+	for _, kept := range []string{"caption", "clock", "date"} {
+		if slices.Contains(omitted, kept) {
+			t.Errorf("the native engine drops %s, which leaves it with nothing to say", kept)
+		}
+	}
+}
 
 // Every knob is clamped on write, because the alternative is a value that breaks the next plan on a
 // screen nobody is standing in front of. Nonsense in, something showable out.
@@ -29,6 +80,7 @@ func TestNormaliseClampsNonsense(t *testing.T) {
 		DriftPeriod:      Duration(time.Millisecond),
 		FaceBias:         "sideways",
 		FaceBiasWindow:   7,
+		Engine:           "interpretive-dance",
 	}
 	f.Normalise()
 
@@ -58,6 +110,7 @@ func TestNormaliseClampsNonsense(t *testing.T) {
 		{"face bias", f.FaceBias == FaceBiasOff || f.FaceBias == FaceBiasStart ||
 			f.FaceBias == FaceBiasEnd, f.FaceBias},
 		{"face bias window", f.FaceBiasWindow >= 0 && f.FaceBiasWindow <= 1, f.FaceBiasWindow},
+		{"engine", slices.Contains(Engines, f.Engine), f.Engine},
 	} {
 		if !c.ok {
 			t.Errorf("%s came out of Normalise as %v", c.what, c.got)

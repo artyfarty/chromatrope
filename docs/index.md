@@ -14,10 +14,10 @@ working notes underneath it — the *why*, the quirks, and the measurements.
 | [brain-api.md](brain-api.md) | The brain's HTTP surface: the render plan a frame consumes, playback feedback, media proxying, and the tuning endpoints behind the admin console. |
 | [on-screen-actions.md](on-screen-actions.md) | What the remote can do to a photograph: the action menu, like and never-again, where verdicts live, and the filmstrip through a source. |
 | [widgets.md](widgets.md) | What appears over the photograph: corner stacks, the thermostat/light value system, how Home Assistant is read and acted on, and the remote's interactive mode. |
-| [tv-client.md](tv-client.md) | The Android shell: the dream and the activity, building and installing it, configuring a device, and how to measure it. |
+| [tv-client.md](tv-client.md) | The Android shell: the dream and the activity, its two renderers and what the native one leaves out, building and installing it, configuring a device, and how to measure it. |
 | [deployment.md](deployment.md) | Running the brain as a sidecar beside Immich: what it needs from the host, the two things that will bite, and measured numbers. |
 | [spike-protocol.md](spike-protocol.md) | The M0 de-risking spikes (device rendering + Immich DB) and their pass/fail criteria. |
-| [adr/0001-rendering-engine.md](adr/0001-rendering-engine.md) | Decision: native Compose + GL ES for the scene, WebView only as an escape hatch. |
+| [adr/0001-rendering-engine.md](adr/0001-rendering-engine.md) | Decision: the scene is native, with the WebView player kept beside it — the measurements behind that, and why the native one is built on the View system and is deliberately the smaller of the two. |
 | [adr/0002-brain-placement.md](adr/0002-brain-placement.md) | Decision: the brain is a Go service co-located with Immich, reading its DB, not an in-app Kotlin module. |
 
 ## Conventions

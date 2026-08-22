@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -40,6 +41,20 @@ func (f *FaceBias) UnmarshalJSON(b []byte) error {
 // holds. It is the contract a renderer implements — the console's preview mode today, a native TV
 // client later — so it describes intent (dwell, motion, what to label) and never pixels.
 type Frame struct {
+	// Engine names which implementation draws the frame, for clients that have a choice:
+	//
+	//	"web"    — the player embedded in this binary, in a WebView
+	//	"native" — the television client's own renderer
+	//
+	// It lives here rather than on the device because the device is a television: turning it in a
+	// browser and watching the wall change is the only comfortable way to compare them. A browser
+	// ignores it — a browser cannot be anything but the web engine — and a device may pin itself,
+	// which is what a house with a Shield and a Chromecast in it needs.
+	//
+	// The native renderer is deliberately the smaller of the two: no Home Assistant or Grafana
+	// widgets, no filmstrip. See docs/tv-client.md for exactly what it leaves out.
+	Engine string `yaml:"engine" json:"engine"`
+
 	// Dwell is how long one slot stays on screen.
 	Dwell Duration `yaml:"dwell" json:"dwell"`
 	// Transition is how one slot gives way to the next.
@@ -233,12 +248,50 @@ func (f Frame) PairsFromBursts() bool { return f.PairFromBurst == nil || *f.Pair
 // Slots are the four corners a widget can occupy.
 var Slots = []string{"top-left", "top-right", "bottom-left", "bottom-right"}
 
-// widgetTypes is every type a widget may be. Unknown types are dropped on save rather than passed
-// through to a renderer that would draw nothing and give no reason.
-var widgetTypes = map[string]bool{
-	"caption": true, "clock": true, "date": true,
-	"climate": true, "light": true, "entity": true, "panel": true,
+// Engines are the renderers a client may be asked to use. Web is first because it is the one every
+// client has: a browser has nothing else, and a television falling back to it always works.
+var Engines = []string{"web", "native"}
+
+// engineOmits is what each engine does not draw.
+//
+// The native renderer is a smaller thing on purpose — it exists so the frame runs on hardware the
+// WebView is too heavy for, and the widgets that read Home Assistant and Grafana are most of the
+// weight and all of the difficulty. Rather than let a screen silently show four fewer tiles than
+// the console arranged, the brain says which types are going to be dropped, and the console says so
+// where somebody is placing them.
+var engineOmits = map[string][]string{
+	"native": {"climate", "light", "entity", "panel"},
 }
+
+// EngineOmits lists the widget types this engine leaves undrawn, in the order widgetTypes declares
+// them. Empty for an engine that draws everything.
+func EngineOmits(engine string) []string {
+	omitted := map[string]bool{}
+	for _, t := range engineOmits[engine] {
+		omitted[t] = true
+	}
+	out := []string{}
+	for _, t := range widgetTypeOrder {
+		if omitted[t] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// widgetTypeOrder is every type a widget may be. A list rather than a set because other things are
+// reported in this order and "whatever the map iterated" is not an order.
+var widgetTypeOrder = []string{"caption", "clock", "date", "climate", "light", "entity", "panel"}
+
+// widgetTypes is the same, for the lookup. Unknown types are dropped on save rather than passed
+// through to a renderer that would draw nothing and give no reason.
+var widgetTypes = func() map[string]bool {
+	m := make(map[string]bool, len(widgetTypeOrder))
+	for _, t := range widgetTypeOrder {
+		m[t] = true
+	}
+	return m
+}()
 
 // NeedsEntity reports whether this widget reads a Home Assistant entity.
 func (w Widget) NeedsEntity() bool {
@@ -298,6 +351,8 @@ func (f Frame) SceneLights() []string {
 // long dwell, a slow cross-fade, gentle motion, and only the caption a person actually reads.
 func FrameDefaults() Frame {
 	return Frame{
+		// The renderer that has been on a wall the longest, and the only one a browser can run.
+		Engine:         "web",
 		Dwell:          Duration(45 * time.Second),
 		Transition:     "fade",
 		TransitionTime: Duration(1500 * time.Millisecond),
@@ -341,6 +396,11 @@ func FrameDefaults() Frame {
 
 // Normalise clamps values the console can drag out of range.
 func (f *Frame) Normalise() {
+	// An unknown engine falls back to the one every client can run rather than to nothing: a screen
+	// that cannot read this setting is a screen showing a black rectangle.
+	if !slices.Contains(Engines, f.Engine) {
+		f.Engine = Engines[0]
+	}
 	if f.Dwell < Duration(3*time.Second) {
 		f.Dwell = Duration(3 * time.Second)
 	}

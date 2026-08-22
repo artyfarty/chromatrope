@@ -1,6 +1,6 @@
 # The television client
 
-A shell that hosts the player, handles the remote, and plugs into Android's screensaver machinery.
+A shell that hosts a renderer, handles the remote, and plugs into Android's screensaver machinery.
 It holds **no credentials of any kind**: it needs one URL, and the library, the selection and the
 image bytes all arrive from the brain. That is what lets a screen in a living room be treated as
 untrusted.
@@ -22,6 +22,12 @@ can never disturb a screensaver somebody is using.
 Handled by the host rather than the page, because a directional pad arrives as key events to the app
 and the page has no way to hear them until it has focus — which, on a screensaver, it may never take.
 
+The native renderer gets the same key events through the same interface and answers them itself:
+left and right move through the plan, the centre key opens the action menu (like, never again,
+pause), and up and down are swallowed rather than passed on — they belong to the widgets and the
+filmstrip, which it does not draw, and on a screensaver an unused key ends the dream. Everything
+below is about the web renderer.
+
 The shell does not interpret the pad; it forwards every direction to one entry point in the page,
 `frameKey('up'|'down'|'left'|'right'|'ok'|'back')`, and the page decides what the press means.
 Left and right move through the plan while the slideshow has the pad and adjust a thermostat while
@@ -30,21 +36,64 @@ the widgets do — and only the page knows which of those is true.
 **Back is the exception, and the reason there is a bridge at all.** It means *stop adjusting the
 thermostat* while the page is interactive and *wake the television up* otherwise.
 `evaluateJavascript` answers asynchronously while `dispatchKeyEvent` has to decide now, so the page
-tells the shell when the mode changes — `ChromatropeHost.setInteractive(bool)`, one method, nothing
-else exposed — and the shell remembers.
+tells the shell when the mode changes — `ChromatropeHost.setInteractive(bool)` — and the shell
+remembers. The bridge has one other method, `setEngine(name)`: a page cannot replace itself with a
+native renderer, so it says which one the brain wants and the shell does the swap. Two methods,
+nothing else exposed — the less of the host a page can reach, the less a compromised brain could do
+with it.
 
 The interactive mode itself is [widgets.md](widgets.md).
 
-## What it renders
+## Two renderers, one app
 
-Today: a `WebView` pointed at the brain's own player (`/frame`). That is the same renderer the
-browser console previews with, which is the whole point — the look is developed in a browser and
-measured on the television without being written twice.
+The app ships both, and the brain says which to use — `frame.engine`, in the console's Frame
+section. The shell (`FrameHost`) holds whichever one is drawing and swaps it when the answer
+changes; both implement one interface (`FrameSurface`) and the shell knows nothing else about them.
 
-Whether it stays is settled by measurement, not preference: see
-[adr/0001](adr/0001-rendering-engine.md), which records the numbers from the device (18 ms per frame
-against native's 5 ms, against a 16.7 ms budget). The native renderer is the destination; the
-WebView is a working client in the meantime and a way to put this on any other screen in the house.
+| | `web` | `native` |
+| --- | --- | --- |
+| What it is | a `WebView` on the brain's own player (`/frame`) | this app, drawing with the View system |
+| Frame time on a Shield | 18 ms (budget: 16.7) | measured per build; the predecessor app sat at 5 ms |
+| Draws | everything | the photographs, the caption, the clock, the date |
+| Does not draw | — | Home Assistant tiles, Grafana panels, the filmstrip, the face picker |
+| Deployed by | deploying the brain | installing an APK |
+
+The web player is the design surface: the look was developed and argued over in a browser at a
+fraction of what doing it on a television costs, and it reaches every screen the moment the brain
+restarts. The native renderer exists for **portability** — a Chromecast-class device will not carry
+a WebView doing this, and the Shield performing fine is not an argument about the Shield.
+
+They agree because they run the same arithmetic. `Motion.kt` is a line-for-line port of
+`planMotion()` in `player.js` — cover scale, the enlargement cap, the narrow column, the face bias,
+the opposite directions of a pair — and it is under test on the JVM, so "the same look, drawn twice"
+is checkable rather than hoped for.
+
+**Nothing is asked of the brain before the first pixel.** The renderer that starts is the one that
+was right last time; whichever it turns out to be reports what the brain actually wants as soon as
+it has read a plan, and the swap happens then. A television that has to complete a round trip before
+it can draw is a black rectangle at exactly the moment a room goes quiet.
+
+### Choosing, and pinning
+
+```sh
+# in the brain, for every screen at once: Settings → Frame → Renderer, or
+curl -X PUT http://<brain-host>:8477/api/frame -d '{"engine":"native"}'
+
+# on one device, overruling the brain — for the odd screen out in a mixed house
+adb shell am start -n io.chromatrope.tv.debug/io.chromatrope.tv.FrameActivity -e engine native
+adb shell am start -n io.chromatrope.tv.debug/io.chromatrope.tv.FrameActivity -e engine auto
+```
+
+`auto` clears the pin and goes back to following the brain. The console marks widgets the chosen
+renderer will not draw, so a missing tile is a stated limitation rather than a mystery; the brain
+owns that list (`config.EngineOmits`) and a test keeps the console's copy of it honest.
+
+### What the native renderer keeps when the brain goes away
+
+Degradation is a feature. The last plan is written to disk on every fetch and the photographs are in
+a bounded disk cache, so a cold start with no brain at all is still a slideshow — the evening's
+photographs, played again, rather than an error on a wall. It reconnects to the event stream by
+itself and picks up whatever changed while it was gone.
 
 ## Building and installing
 
@@ -66,7 +115,7 @@ A television cannot reasonably be typed into, so configuration arrives by intent
 
 ```sh
 adb shell am start -n io.chromatrope.tv.debug/io.chromatrope.tv.FrameActivity \
-  -e url http://<brain-host>:8477 -e device living-room
+  -e url http://<brain-host>:8477 -e device living-room [-e engine native|web|auto]
 ```
 
 The device name is what playback history uses to tell two screens apart; it defaults to the hardware

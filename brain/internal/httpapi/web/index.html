@@ -148,6 +148,14 @@
 		<section>
 			<h2>Frame</h2>
 			<label>
+				<div class="label-row"><span>Renderer</span></div>
+				<select id="engine">
+					<option value="web">Web — this player, in a WebView</option>
+					<option value="native">Native — the television's own renderer</option>
+				</select>
+				<div class="hint" id="engine-hint"></div>
+			</label>
+			<label>
 				<div class="label-row"><span>Slot length</span><span id="dwell-v"></span></div>
 				<input type="range" id="dwell" min="5" max="180" step="5">
 			</label>

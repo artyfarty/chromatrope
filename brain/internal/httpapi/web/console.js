@@ -141,8 +141,25 @@ const FRAME_KNOBS = [
 	  label: (v) => (v === 0 ? 'never' : v === 1 ? 'always' : Math.round(v * 100) + '%') },
 ];
 
+// What each renderer does not draw.
+//
+// The brain decides this — config.EngineOmits — and a test compares the two lists, because a console
+// that quietly disagrees with the brain about what a screen will show is worse than one that says
+// nothing at all. Mirrored here rather than fetched because it is four words that change when the
+// native renderer grows, not per-request data.
+const ENGINE_OMITS = { web: [], native: ['climate', 'light', 'entity', 'panel'] };
+
+// Read from the control rather than from the saved frame: the overlay tab has to warn about the
+// renderer somebody has just chosen, not the one that was last written down.
+function engineOmits() {
+	const el = $('engine');
+	return ENGINE_OMITS[el ? el.value : 'web'] || [];
+}
+
 function writeFrame(f) {
 	state.frame = f;
+	$('engine').value = f.engine || 'web';
+	syncEngineHint();
 	$('dwell').value = parseDuration(f.dwell);
 	$('motion_amount').value = f.motion_amount;
 	$('fit').value = f.fit || 'auto';
@@ -162,8 +179,25 @@ function writeFrame(f) {
 	FRAME_KNOBS.forEach(syncLabel);
 }
 
+// Only a television has a choice to make here, so the hint says so rather than leaving somebody in
+// a browser wondering why nothing happened when they changed it.
+function syncEngineHint() {
+	const engine = $('engine').value;
+	const omitted = ENGINE_OMITS[engine] || [];
+	$('engine-hint').innerHTML = engine === 'web'
+		? 'The player embedded in this brain. Deploying the brain deploys it. Heavy: a WebView costs '
+		+ 'about three and a half times the frame time of a native renderer on the same hardware.'
+		: 'The television client draws the photographs itself — for hardware a WebView is too heavy '
+		+ 'for. It leaves out ' + omitted.join(', ') + ' widgets and the filmstrip.'
+		+ '<br>A browser ignores this and always uses the web player; a device can pin itself with '
+		+ '<code>-e engine web</code>.';
+	// Placing a widget the current renderer will not draw is worth knowing while placing it.
+	if (state.tab === 'overlay') showOverlay().catch(() => {});
+}
+
 function readFrame() {
 	const f = structuredClone(state.frame);
+	f.engine = $('engine').value;
 	f.dwell = Math.round(parseFloat($('dwell').value)) + 's';
 	f.motion_amount = parseFloat($('motion_amount').value);
 	f.fit = $('fit').value;
@@ -441,6 +475,8 @@ async function showOverlay() {
 		<div class="diag">
 			<span>a corner holds as many widgets as you like, stacked in this order · applies on Save</span>
 			<span>widget values come from the brain, so no screen holds a token</span>
+			${engineOmits().length ? `<span class="warn">the native renderer is selected: it draws
+				no ${engineOmits().join(', ')} widgets</span>` : ''}
 			<span title="How opaque the panel behind every widget is. Nothing at all reads
 			             beautifully over a dark sky and vanishes over a bright one.">backdrop
 				<input class="boost-input" type="range" min="0" max="1" step="0.04"
@@ -460,7 +496,10 @@ async function showOverlay() {
 function widgetRow(w, index, position, count) {
 	const opts = WIDGET_TYPES.map(([v, label]) =>
 		`<option value="${v}" ${w.type === v ? 'selected' : ''}>${label}</option>`).join('');
-	return `<div class="wrow" data-widget-index="${index}">
+	// A tile the chosen renderer will not draw is worth knowing about while it is being placed,
+	// rather than by counting the tiles on the wall afterwards.
+	const undrawn = engineOmits().includes(w.type);
+	return `<div class="wrow${undrawn ? ' undrawn' : ''}" data-widget-index="${index}">
 		<div class="wtop">
 			<select data-widget-type>${opts}</select>
 			<button class="ghost mini" data-move="-1" ${position === 0 ? 'disabled' : ''}
@@ -472,6 +511,7 @@ function widgetRow(w, index, position, count) {
 		<div class="row"><span>size ×</span>
 			<input class="boost-input" type="number" min="0.4" max="3" step="0.1"
 			       data-widget-scale value="${w.scale || 1}"></div>
+		${undrawn ? '<div class="hint">the native renderer does not draw this</div>' : ''}
 		${widgetOptions(w, state.frame)}
 	</div>`;
 }
@@ -1006,6 +1046,7 @@ async function save() {
 }
 
 for (const k of KNOBS.concat(FRAME_KNOBS)) $(k.id).addEventListener('input', () => syncLabel(k));
+$('engine').addEventListener('change', syncEngineHint);
 $('save').addEventListener('click', save);
 
 // The panel is rebuilt on every render, so its listeners are delegated and installed once. Binding

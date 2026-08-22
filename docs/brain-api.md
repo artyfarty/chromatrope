@@ -85,6 +85,7 @@ The plan response carries this too, so a client learns both in one request.
 
 | Field | What it decides |
 | --- | --- |
+| `engine` (`web`/`native`) | which implementation draws the frame, for clients that have a choice |
 | `dwell`, `transition`, `transition_time` | how long a slot lasts and how it gives way |
 | `fit` (`fill`/`fit`/`auto`), `fill_max_scale` | whether to cover the screen and pan across the overflow, or show the whole photo inside a backdrop |
 | `motion`, `motion_amount` | the drift; the extra zoom exists so photos already the shape of the screen still move |
@@ -96,6 +97,13 @@ The plan response carries this too, so a client learns both in one request.
 
 A corner holds as many widgets as the list puts there, stacked in list order. It held one until it
 was pointed out that three radiators are three tiles.
+
+**`engine` is a setting about the client, not about the picture**, which is why it sits with the
+presentation rather than in a category of its own: it is turned while watching a wall, and the wall
+is what it changes. Only the television client has a choice to make about it — a browser cannot be
+anything but the web player and ignores it. The native renderer draws a smaller set of widgets, and
+which ones it drops is stated by the brain (`config.EngineOmits`) so that the console can mark them
+where somebody is placing them. See [tv-client.md](tv-client.md).
 
 **Filling means panning.** A portrait on a landscape screen is scaled until it covers and then
 revealed top to bottom over the slot — the only way a tall photograph can be seen large. The pan's

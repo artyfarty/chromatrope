@@ -5,8 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"chromatrope/brain/internal/config"
 )
 
 // Every stylesheet and script the two documents ask for has to exist.
@@ -55,6 +58,35 @@ func TestTheFrameNeverReachesTheConsole(t *testing.T) {
 			if loads.MatchString(body) {
 				t.Errorf("%s loads %s: the player has learned about the console", doc, forbidden)
 			}
+		}
+	}
+}
+
+// The console warns that the native renderer will not draw certain widgets. That warning is only
+// worth anything if it names the same types the brain actually leaves out, and the two are written
+// in different languages a thousand lines apart — so read the console's list back and compare it.
+func TestTheConsoleAgreesWithTheBrainAboutWhatNativeOmits(t *testing.T) {
+	srv := httptest.NewServer(assets())
+	defer srv.Close()
+
+	body := get(t, srv.URL+"/console.js", http.StatusOK)
+	decl := regexp.MustCompile(`ENGINE_OMITS\s*=\s*\{([^}]*)\}`).FindStringSubmatch(body)
+	if decl == nil {
+		t.Fatal("the console no longer declares ENGINE_OMITS — has the warning been dropped?")
+	}
+
+	for _, engine := range config.Engines {
+		listed := regexp.MustCompile(engine + `\s*:\s*\[([^\]]*)\]`).FindStringSubmatch(decl[1])
+		if listed == nil {
+			t.Errorf("the console says nothing about the %q engine", engine)
+			continue
+		}
+		got := []string{}
+		for _, name := range regexp.MustCompile(`'([^']+)'`).FindAllStringSubmatch(listed[1], -1) {
+			got = append(got, name[1])
+		}
+		if want := config.EngineOmits(engine); !slices.Equal(got, want) {
+			t.Errorf("%s: the console omits %v, the brain omits %v", engine, got, want)
 		}
 	}
 }

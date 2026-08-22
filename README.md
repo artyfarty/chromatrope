@@ -24,7 +24,7 @@ one has opinions about that.
 | | |
 | --- | --- |
 | **`brain/`** — a Go service beside Immich | Decides **what** to show. Reads Immich's Postgres (read-only, always), assembles pools, clusters bursts, weights sources, remembers what has played, and serves both the screens and a browser console. One static binary; the whole admin UI is embedded in it. |
-| **`tv/`** — an Android TV app | Decides nothing. Renders **how** it is shown, keeps a local cache, and holds no credentials at all. Runs as a screensaver (dream) or as an app. |
+| **`tv/`** — an Android TV app | Decides nothing. Renders **how** it is shown, keeps a local cache, and holds no credentials at all. Runs as a screensaver (dream) or as an app, with either of two renderers. |
 
 The seam between them is a JSON render plan. A screen never talks to Immich, Home Assistant or
 anything else — only to the brain.
@@ -79,6 +79,22 @@ anything else — only to the brain.
   library happens to hide that — see [docs/portrait-rendering.md](docs/portrait-rendering.md).
 - **Thumbhash placeholders**, so a cold start paints something plausible before any image arrives.
 - **EXIF orientation repaired** on the way past, not on the playback path.
+
+### Two renderers, chosen from the brain
+
+The television can draw the frame either way, and one setting in the console decides which:
+
+- **web** — the player embedded in the brain, in a WebView. The design surface: the look is
+  developed and argued over in a browser, and a new one reaches every screen in the house the moment
+  the brain restarts. It costs about 18 ms a frame on a Shield against a 16.7 ms budget — fine to
+  look at, and more than some hardware has.
+- **native** — the app drawing the scene itself, with no dependencies at all. For screens a WebView
+  is too heavy for. Deliberately the smaller of the two: photographs, pairs, the pan, the backdrop,
+  the caption, the clock — no Home Assistant tiles, no Grafana panels, no filmstrip. The console
+  marks the widgets it will not draw rather than letting them quietly fail to appear.
+
+The two agree because they run the same arithmetic: the pan is a line-for-line port, under test. A
+device in a mixed house can overrule the setting and pin itself.
 
 ### From the sofa
 
@@ -135,7 +151,9 @@ changed reloads. Deploying the brain is the whole of deploying the renderer.
 
 Degradation is a feature. The NAS reboots.
 
-- The TV plays from its **local cache** and says so quietly, rather than showing an error.
+- The TV plays from its **local cache** and says so quietly, rather than showing an error. The
+  native renderer writes down the last plan it was given, so a cold start with no brain at all is
+  still the evening's photographs rather than a black screen.
 - The brain reads Immich's **database first and its HTTP API as a fallback** — two transports behind
   one interface, so a schema that moved is not the end of the slideshow.
 - A **startup schema guard** fails loudly rather than silently returning nothing, because Immich's
@@ -205,6 +223,9 @@ brain/          the Go service
     httpapi/    the HTTP surface, and the embedded console and player
     store/      our own state: history, verdicts, tuned settings
 tv/             the Android TV client
+  app/src/main/kotlin/io/chromatrope/tv/
+    *.kt        the shell: the dream, the activity, and which renderer is drawing
+    scene/      the native renderer: the plan, the pan, the stage, the overlay
 docs/           design notes, findings, and the decisions with their losing alternatives
 assets/         the mark, and the script that draws it
 spikes/         the de-risking experiments that came before the code

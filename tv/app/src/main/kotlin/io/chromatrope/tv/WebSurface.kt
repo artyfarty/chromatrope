@@ -3,6 +3,8 @@ package io.chromatrope.tv
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
@@ -10,31 +12,31 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 
 /**
- * The surface the photographs are drawn on.
+ * The web renderer: a WebView pointed at the player the brain serves.
  *
- * Today that is a WebView pointed at the brain's player — the same renderer the browser console
- * previews with, which is why it exists at all: it lets the look be developed in a browser and
- * measured on the television without writing it twice. Whether it stays is a question for the
- * numbers this build is meant to produce (docs/adr/0001-rendering-engine.md).
+ * The same renderer the browser console previews with, which is why it exists at all — it lets the
+ * look be developed in a browser and measured on the television without writing it twice. It is
+ * also the only renderer a browser can run, which makes it the fallback that always works.
+ *
+ * @param onEngine what the page says the brain wants drawing this frame. The page cannot replace
+ *   itself with a native renderer, so it says so and the host does the swap.
  */
-object FrameView {
+@SuppressLint("SetJavaScriptEnabled")
+class WebSurface(
+    context: Context,
+    url: String,
+    private val onEngine: (String) -> Unit,
+) : FrameSurface {
 
-    /**
-     * Whether the page is currently driving the widgets rather than the slideshow.
-     *
-     * The shell has to know, because Back means two different things: "stop adjusting the
-     * thermostat" while the page is interactive, and "wake the television up" otherwise. Only the
-     * page knows which mode it is in, and `evaluateJavascript` answers asynchronously while
-     * `dispatchKeyEvent` has to decide now — so the page tells the shell when the mode changes and
-     * the shell remembers.
-     */
+    private val main = Handler(Looper.getMainLooper())
+
     @Volatile
-    private var interactive = false
+    private var usingPad = false
 
-    @SuppressLint("SetJavaScriptEnabled")
-    fun create(context: Context): WebView = WebView(context).apply {
+    override val interactive: Boolean get() = usingPad
+
+    private val web = WebView(context).apply {
         setBackgroundColor(Color.BLACK)
-        interactive = false
 
         // A screensaver has no address bar, so anything that navigates away is a bug rather than a
         // journey: keep every load inside this view.
@@ -56,24 +58,35 @@ object FrameView {
             cacheMode = WebSettings.LOAD_DEFAULT
         }
 
-        addJavascriptInterface(Host(), "ChromatropeHost")
-
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
         isFocusable = true
     }
 
+    override val view: WebView get() = web
+
+    init {
+        web.addJavascriptInterface(Host(), "ChromatropeHost")
+        web.loadUrl(url)
+    }
+
     /**
-     * The page's end of the bridge. Deliberately one method: the less of the host a page can reach,
-     * the less a compromised brain could do with it.
+     * The page's end of the bridge. Deliberately small: the less of the host a page can reach, the
+     * less a compromised brain could do with it.
      *
      * Public on purpose — the WebView bridge invokes these by reflection, and a method on a
      * non-public class fails at call time rather than at build time, which is a bad way to find out.
+     * Both arrive on a background thread, so both hop to the main one.
      */
-    class Host {
+    inner class Host {
         @JavascriptInterface
         fun setInteractive(on: Boolean) {
-            interactive = on
+            usingPad = on
+        }
+
+        @JavascriptInterface
+        fun setEngine(name: String) {
+            main.post { onEngine(name) }
         }
     }
 
@@ -88,7 +101,7 @@ object FrameView {
      * through photographs when the slideshow has the pad, moving through widgets when they do. The
      * shell does not need to know which; it only needs to know about Back.
      */
-    fun handleKey(web: WebView, keyCode: Int): Boolean {
+    override fun handleKey(keyCode: Int): Boolean {
         val name = when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> "up"
             KeyEvent.KEYCODE_DPAD_DOWN -> "down"
@@ -98,16 +111,20 @@ object FrameView {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "ok"
             // Back reaches the page only while it is using the pad; otherwise it keeps its usual
             // meaning and the caller ends the dream.
-            KeyEvent.KEYCODE_BACK -> if (interactive) "back" else return false
+            KeyEvent.KEYCODE_BACK -> if (usingPad) "back" else return false
             else -> return false
         }
         web.evaluateJavascript("frameKey('$name')", null)
         return true
     }
 
-    /** Releases the view's own resources; a WebView left alive keeps a renderer process with it. */
-    fun destroy(web: WebView) {
-        interactive = false
+    override fun resume() = web.onResume()
+
+    override fun pause() = web.onPause()
+
+    /** A WebView left alive keeps a renderer process with it. */
+    override fun destroy() {
+        usingPad = false
         web.loadUrl("about:blank")
         web.stopLoading()
         web.destroy()

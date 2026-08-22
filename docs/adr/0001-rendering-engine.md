@@ -104,6 +104,44 @@ Two things the spike produced that are worth keeping regardless:
 - **The WebView client works today.** It is a legitimate way to put the product on any screen in the
   house — an old tablet, a spare monitor — and it stays as that, rather than being thrown away.
 
+## The native renderer, built (2026-08-22)
+
+M1 exists. Both renderers now ship in the same APK and the brain chooses between them —
+`frame.engine`, `web` or `native`, one setting in the console. A browser ignores it, because a
+browser cannot be anything but the web player; a device can pin itself with `-e engine web|native`,
+because one number for a house is the wrong shape when the house holds a Shield and a stick.
+
+Two things about the shape of it differ from what this ADR decided, and both are worth writing down.
+
+**It is built on the View system, not Compose.** The staging above says "Compose-only stage:
+cross-fade and Ken Burns via `graphicsLayer`", and what it is actually built from is two `ImageView`s
+and four `LinearLayout`s. The reason is the reason the renderer exists at all: it is for hardware the
+WebView is too heavy for, and an APK that pulls in a UI toolkit and an image library to draw two
+photographs and a caption is pushing in the opposite direction. The M1 vocabulary is a cross-fade, a
+linear transform and text in four corners — `View.translationX` and `scaleX` are RenderNode
+properties, which is the same GPU path `graphicsLayer` compiles down to, so nothing was given up but
+the syntax. The client's dependency list is still empty, and the one dependency that was added
+(JUnit) never reaches a device.
+
+This does not foreclose M2. When the effect vocabulary outgrows transform-and-alpha, or when the
+overlay needs the real layout the Home Assistant tiles need, Compose is what to reach for — and by
+then it will be paying for something.
+
+**It leaves things out on purpose.** No Home Assistant tiles, no Grafana panels, no filmstrip, no
+face picker. Those are most of the weight and all of the difficulty in the web player: a value
+system, a live stream of entity states, an interactive mode with a focus ring, a scene cursor that
+has to guess which scene a lamp is showing. A renderer that runs everywhere is worth more than a
+second complete one, and half of what makes the first one good is that it was allowed to be
+expensive. The brain states which widget types the chosen engine will not draw
+(`config.EngineOmits`) and the console marks them where somebody is placing them, so this is a
+stated limitation rather than a tile that quietly fails to appear.
+
+What both renderers share is not code — they are in different languages — but arithmetic. The pan,
+the cover scale, the enlargement cap, the face bias and the pairing are a line-for-line port of
+`planMotion()` in `player.js`, and the port is under test on the JVM
+(`tv/app/src/test/kotlin/.../MotionTest.kt`). That is what makes "the same look, drawn twice" a
+claim with something behind it.
+
 ## What would reopen this
 
 A primary device where the surface is 4K and the native decode path becomes the bottleneck instead —

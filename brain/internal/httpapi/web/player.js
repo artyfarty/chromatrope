@@ -77,6 +77,7 @@ async function frameStart() {
 	// than a call into the console: this file also runs where there is no console at all.
 	const unsaved = window.frameOverrides ? window.frameOverrides() : null;
 	frame.settings = { ...plan.frame, ...(unsaved || {}) };
+	checkEngine(frame.settings);
 	frame.i = -1;
 	frame.on = true;
 	frame.paused = false;
@@ -119,6 +120,16 @@ function reportShown(slot) {
 			}),
 		}).catch(() => {});
 	}
+}
+
+// Which renderer should be drawing this frame at all.
+//
+// A page cannot replace itself with a native renderer, so it says so and the shell hosting it does
+// the swap. A browser has no such shell and no such choice — there, the web player is the only
+// renderer there is, and the bridge simply is not there to call.
+function checkEngine(f) {
+	if (!kiosk) return;
+	host('setEngine', (f && f.engine) || 'web');
 }
 
 // The renderer changed under us. A television is not somewhere anybody goes to press reload, and
@@ -178,6 +189,7 @@ function listenForChanges() {
 		try {
 			const f = await api('/api/frame');
 			frame.settings = f;
+			checkEngine(f);
 			$('frame').style.setProperty('--fade', parseDuration(f.transition_time) + 's');
 			applyDrift(f);
 			if (frame.current) frameChrome(frame.current);

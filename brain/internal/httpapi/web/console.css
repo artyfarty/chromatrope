@@ -88,6 +88,7 @@ button:disabled { opacity: .5; cursor: default; }
 
 .diag { display: flex; gap: 20px; flex-wrap: wrap; color: var(--ink-dim); font-size: 13px; margin-bottom: 16px; }
 .diag b { color: var(--ink); }
+.diag .warn { color: var(--event); }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .card .frame { overflow: hidden; }
@@ -153,6 +154,9 @@ td.name { font-variant-numeric: normal; max-width: 280px; overflow: hidden; text
 .wrow { border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: var(--panel-2);
         display: flex; flex-direction: column; gap: 7px; }
 .wrow.on { border-color: var(--accent); }
+/* A widget the chosen renderer will not draw. Dimmed rather than hidden: it is still arranged, and
+   it comes back the moment somebody switches renderers — which is the point of saying so here. */
+.wrow.undrawn { opacity: .55; border-style: dashed; }
 .wtop { display: flex; gap: 6px; align-items: center; }
 .wtop select { flex: 1; min-width: 0; }
 button.mini { padding: 3px 7px; font-size: 12px; line-height: 1.2; }
