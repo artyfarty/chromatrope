@@ -142,6 +142,37 @@ the house holds a Shield and a stick.
 primary device ever does arrive where the WebView will not do, the answer is a setting rather than a
 project. That was the actual value in deciding "native" early, and it is banked.
 
+## Both renderers, measured against each other (2026-08-22)
+
+The earlier table compared the web player against the *predecessor* app. This is the same APK, the
+same device, the same evening, the same photographs, 95-second samples during continuous panning —
+so it is the first honest comparison of the two things that actually ship.
+
+| | `web` (WebView) | `native` |
+| --- | ---: | ---: |
+| CPU frame time, p50 | 18 ms | **5 ms** |
+| p90 / p99 | 19 / 21 ms | 5 / 5 ms |
+| GPU frame time, p50 | 15 ms | **2 ms** |
+| p99 | 15 ms | 5 ms |
+| Janky frames | 98.84 % | **0.00 %** |
+| Missed vsyncs | 0 | 0 |
+| Resident (PSS) | 493 MB | **362 MB** |
+
+Read the percentiles rather than the janky percentage: a renderer sitting *consistently* just past
+a 16.7 ms budget reports 98 % janky while looking perfectly smooth, and the missed-vsync count —
+zero for both — is what describes the experience. This is the same result as the original spike,
+which is the point: nothing measured has changed, and it is still not the reason to prefer one.
+
+Two notes on the memory figure, because it is the one that decides whether the fallback is worth
+having on a small device:
+
+- The largest single term for both is **HWUI's own texture and scratch cache** (110 MB native,
+  218 MB web), which neither renderer manages and both scale to the screen. The native renderer's
+  own bitmap cache is bounded — a quarter of the heap, capped at 64 MB — because a share of a
+  generous heap is exactly the wrong sizing rule for the devices this exists for.
+- The `web` figure includes the WebView's own machinery. That is a fair thing to count: it is what a
+  device has to find room for.
+
 ## How the fallback is built
 
 Two things about its shape differ from what this ADR staged, and both are worth writing down.

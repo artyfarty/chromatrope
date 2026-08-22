@@ -84,11 +84,12 @@ anything else — only to the brain.
 
 The player is a web page, which is why it can be as good as it is: the look is developed and argued
 over in a browser, and a new one reaches every screen in the house the moment the brain restarts. It
-costs about 18 ms a frame on a Shield against a 16.7 ms budget — fine to look at there, and more
-than some hardware has.
+costs 18 ms a frame on a Shield against a 16.7 ms budget, and 493 MB — fine to look at there,
+dropping nothing, and more than some hardware has.
 
 So the television app also carries a **native renderer**, drawing the scene itself with no
-dependencies at all, and one setting in the brain says which a screen should use. It is deliberately
+dependencies at all — 5 ms a frame and 362 MB on the same hardware — and one setting in the brain
+says which a screen should use. It is deliberately
 and permanently the smaller of the two — photographs, pairs, the pan, the backdrop, the caption, the
 clock, and no Home Assistant tiles, Grafana panels or filmstrip — because a second *complete*
 renderer costs twice to build and twice to change forever after. The console marks the widgets it

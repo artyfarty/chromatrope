@@ -42,9 +42,11 @@ class Images(context: Context, private val limitBytes: Long = 192L * 1024 * 1024
      * and a quarter of the heap on a device with a small one is the same restraint expressed the
      * other way round.
      *
-     * It was measured before it was chosen. At a third of the heap and no ceiling the renderer sat
-     * at 322 MB resident on a Shield, which is more than the WebView it is meant to be lighter
-     * than; almost all of it was photographs nobody was going to look at again.
+     * The ceiling matters more than the fraction. Without one this is a share of whatever heap the
+     * device happens to grant, which on a generous device is a hundred-odd megabytes of photographs
+     * nobody is going to look at again — and the whole point of this renderer is the devices that
+     * are not generous. It is not, on a Shield, the term that dominates resident memory: HWUI's own
+     * texture cache is. See docs/adr/0001-rendering-engine.md for what was actually measured.
      */
     private val memory = object : LruCache<String, Bitmap>(
         (Runtime.getRuntime().maxMemory() / 4).coerceAtMost(64L * 1024 * 1024).toInt(),

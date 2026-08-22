@@ -59,13 +59,22 @@ and permanently smaller: a second complete renderer costs twice to build and twi
 after, which is not a trade worth making so that a Shield can save two milliseconds — see
 [adr/0001](adr/0001-rendering-engine.md), which was reversed on exactly this.
 
+Measured against each other on a Shield, same APK, same photographs
+([adr/0001](adr/0001-rendering-engine.md)):
+
 | | `web` | `native` |
 | --- | --- | --- |
 | What it is | a `WebView` on the brain's player | this app, drawing with the View system |
-| Frame time on a Shield | 18 ms against a 16.7 ms budget, no missed vsyncs | cheaper on the CPU; the GPU cost is the same photograph either way |
+| CPU / GPU frame time, p50 | 18 ms / 15 ms | 5 ms / 2 ms |
+| Missed vsyncs, either way | 0 | 0 |
+| Resident | 493 MB | 362 MB |
 | Draws | everything | photographs, pairs, the pan, the backdrop, caption, clock, date |
 | Does not draw | — | Home Assistant tiles, Grafana panels, the filmstrip, the face picker |
 | Deployed by | deploying the brain | installing an APK |
+
+The budget is 16.7 ms, so the web player is past it — consistently, with nothing dropped and nothing
+visible. That is a reason to have a fallback for hardware with less headroom, and not a reason to
+switch a screen that is fine.
 
 Where they overlap they agree, because they run the same arithmetic: `Motion.kt` is a line-for-line
 port of `planMotion()` in `player.js` — cover scale, the enlargement cap, the narrow column, the
