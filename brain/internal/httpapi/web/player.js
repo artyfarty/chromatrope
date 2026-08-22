@@ -568,11 +568,22 @@ function fitLabels() {
 	for (const el of $('frame-chrome').querySelectorAll('[data-fit]')) {
 		el.style.fontSize = '';
 		const room = el.parentElement.clientWidth;
-		const wide = el.scrollWidth;
-		if (!room || !wide || wide <= room) continue;
+		if (!room) continue;
 
 		const base = parseFloat(getComputedStyle(el).fontSize);
-		el.style.fontSize = Math.max(base * (room / wide), base * 0.5) + 'px';
+		const floor = base * 0.42;
+		let size = base;
+
+		// Near enough linear, but not exactly: letter-spacing does not scale, hinting rounds, and a
+		// proportional font's advance widths are quantised. So take the ratio and then check, rather
+		// than taking the ratio and hoping — two or three passes settle it, and the loop ends either
+		// way at the floor, past which smaller is not more legible, it is just smaller.
+		for (let pass = 0; pass < 4; pass++) {
+			const wide = el.scrollWidth;
+			if (!wide || wide <= room || size <= floor) break;
+			size = Math.max(size * (room / wide) - 0.5, floor);
+			el.style.fontSize = size + 'px';
+		}
 	}
 }
 

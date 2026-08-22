@@ -175,3 +175,18 @@
 	}
 	#frame .tile .scene-body.pending { color: var(--pending, #d7a25f); }
 	#frame .tile .scene-body.pending .bulb { fill: var(--c, #ffcf7a); }
+	#frame .hud { position: absolute; top: 3.5vh; left: 50%; transform: translateX(-50%);
+	              font-size: 1.5vh; opacity: 0; transition: opacity .3s; background: rgba(0,0,0,.6);
+	              padding: .6vh 1.4vw; border-radius: 999px; }
+	#frame:hover .hud, #frame.paused .hud { opacity: .85; }
+	/* The key map, shown only while the remote is driving the widgets. A mode nobody can see the
+	   rules of is a mode people press Back out of. */
+	#frame .keys { position: absolute; bottom: 2.6vh; left: 50%; transform: translateX(-50%);
+	               font-size: 1.5vh; background: rgba(0, 0, 0, .62); color: #fff;
+	               padding: .7vh 1.6vw; border-radius: 999px; opacity: 0; transition: opacity .25s;
+	               pointer-events: none; display: flex; gap: 1.6vw; letter-spacing: .01em; }
+	#frame.interactive .keys { opacity: .88; }
+	#frame .keys b { font-weight: 600; opacity: .65; }
+
+	/* The arrows name what they do to the focused widget, and go quiet where they do nothing. */
+	#frame .keys.inert span:nth-child(2) { opacity: .4; }
