@@ -4,8 +4,8 @@
 
 # chromatrope
 
-**An Android TV photo frame for a self-hosted [Immich](https://immich.app) library —
-with a brain that decides what is worth showing.**
+**An Android TV photo frame for a self-hosted [Immich](https://immich.app) library, with fine
+control over what comes up, several ways to show it, and widgets.**
 
 </div>
 
@@ -13,7 +13,7 @@ with a brain that decides what is worth showing.**
 
 Most photo frames shuffle. A shuffle over twenty thousand photographs is mostly the album you took
 four hundred pictures in, mostly the same four seconds of a burst, and mostly the same faces. This
-one has opinions about that — and a browser UI where every one of them is a number you can turn.
+one has a multitude of ways to even that out.
 
 **[Install it →](docs/installation.md)**
 
@@ -21,45 +21,10 @@ one has opinions about that — and a browser UI where every one of them is a nu
 
 ## What it does
 
-### Filling the screen means panning across it
-
-A portrait on a landscape screen is either a column between two margins or a crop of a third of
-itself. So it is scaled until it covers, and revealed over the length of the slot — the whole
-photograph, seen exactly once. The travel is the overflow itself, not an arbitrary percentage.
-
-![A portrait being revealed downward, at the speed it actually happens](assets/media/pan.webp)
-
-*Three seconds out of a forty-five-second slot, at the speed it actually happens. It is supposed to
-be slow enough that nobody catches it moving.*
-
-- **Aim the pan at a face**, at the start or the end of it, over as much or as little of the
-  photograph as you like. Face boxes arrive already normalised: Immich's live in a different
-  coordinate system from the asset, and about a third of any real library hides that
-  ([why](docs/portrait-rendering.md)).
-- **A resolution cap.** A photograph too small to fill the screen is not blown up past it; it plays
-  in a narrower column instead. Old phones and astrophotography stop looking like mistakes.
-- **Cross-fades, thumbhash placeholders, EXIF orientation repaired** on the way past rather than on
-  the playback path.
-
-### Two portraits, side by side
-
-From the same moment, the neighbour in time, or anywhere in the album — panning in opposite
-directions, so it reads as two photographs rather than one wide one sliding past.
-
-![Two portraits side by side, panning in opposite directions](assets/media/pair.webp)
-
-*A whole slot this time, at fifteen times the speed — otherwise there is nothing to see, which is
-rather the point of the one above.*
-
-Three modes: never, only where one photograph could not have filled the screen on its own, or that
-plus a probability. A partner the embeddings say is a near-duplicate is refused, because two
-near-identical portraits read as a rendering fault rather than a diptych.
-
 ### Choosing what to show
 
-- **Bursts collapse into one slot.** Fourteen frames of the same instant is one photograph as far as
-  a wall is concerned. Configurable gap, span and count; albums matching a pattern opt out, for
-  bulk-digitised film whose timestamps cannot be trusted.
+- **Bursts collapse into one slot.** Configurable gap, span and count; albums matching a pattern opt
+  out, for bulk-digitised film whose timestamps cannot be trusted.
 - **Album size buys airtime sub-linearly.** An exponent between "every album equal" and "big albums
   dominate", because both extremes are wrong. Default: ten times bigger, three times the airtime.
 - **Events are damped against collections.** An album spanning one afternoon is one thing that
@@ -140,6 +105,40 @@ Changes reach every screen over server-sent events in seconds. So do new version
 itself: the plan carries a hash of the embedded web assets, and a screen that notices it has changed
 reloads. Deploying the brain is the whole of deploying the renderer.
 
+### Nice pans and fills
+
+A portrait on a landscape screen is either a column between two margins or a crop of a third of
+itself. So it is scaled until it covers, and revealed over the length of the slot — the whole
+photograph, seen exactly once. The travel is the overflow itself, not an arbitrary percentage.
+
+![A portrait being revealed downward, at the speed it actually happens](assets/media/pan.webp)
+
+*Three seconds out of a forty-five-second slot, at the speed it actually happens. It is supposed to
+be slow enough that nobody catches it moving.*
+
+- **Aim the pan at a face**, at the start or the end of it, over as much or as little of the
+  photograph as you like. Face boxes arrive already normalised: Immich's live in a different
+  coordinate system from the asset, and about a third of any real library hides that
+  ([why](docs/portrait-rendering.md)).
+- **A resolution cap.** A photograph too small to fill the screen is not blown up past it; it plays
+  in a narrower column instead. Old phones and astrophotography stop looking like mistakes.
+- **Cross-fades, thumbhash placeholders, EXIF orientation repaired** on the way past rather than on
+  the playback path.
+
+### Two portraits, side by side
+
+From the same moment, the neighbour in time, or anywhere in the album — panning in opposite
+directions, so it reads as two photographs rather than one wide one sliding past.
+
+![Two portraits side by side, panning in opposite directions](assets/media/pair.webp)
+
+*A whole slot this time, at fifteen times the speed — otherwise there is nothing to see, which is
+rather the point of the one above.*
+
+Three modes: never, only where one photograph could not have filled the screen on its own, or that
+plus a probability. A partner the embeddings say is a near-duplicate is refused, because two
+near-identical portraits read as a rendering fault rather than a diptych.
+
 ### A fallback renderer for weaker screens
 
 The player is a web page, which is why it can be what it is: the look is developed in a browser and
@@ -169,8 +168,6 @@ The brain is locked from its first start; there is no window where it is not.
 [The whole model →](docs/authorisation.md)
 
 ### When things break
-
-The NAS reboots.
 
 - The TV plays from its **local cache** and says so quietly rather than showing an error. The native
   renderer writes down the last plan it was given, so a cold start with no brain at all is still the
@@ -251,10 +248,9 @@ quirks, the coordinate-system trap, measured numbers, and why each decision went
 
 ## About the pictures above
 
-They are the real player, not mock-ups — but the photographs are not anybody's. They are public
-domain, from Wikimedia Commons, listed with their sources in
-[`assets/demo/photos.json`](assets/demo/photos.json), and the harness that serves them to the player
-and photographs the result is [`assets/demo/`](assets/demo).
+The photographs in the examples are public domain, from Wikimedia Commons, listed with their sources
+in [`assets/demo/photos.json`](assets/demo/photos.json), and the harness that serves them to the
+player and photographs the result is [`assets/demo/`](assets/demo).
 
 ## Support
 
