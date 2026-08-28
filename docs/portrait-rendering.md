@@ -149,7 +149,7 @@ Filling a 1080p television with a portrait taken on a 2012 telephone means showi
 | --- | --- | ---: |
 | film scans | 10064×6689 | 0.19× — being *reduced* |
 | modern phone | 4032×3024 | 0.44× |
-| Швейцария 2017 (portraits) | 2448×3264 | up to 1.5× |
+| an older phone album (portraits) | 2448×3264 | up to 1.5× |
 | the 960×1280 telephone era | 960×1280 | 2.0× |
 | the astro album | 152×152 | **12.6×** |
 

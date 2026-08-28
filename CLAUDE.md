@@ -3,7 +3,7 @@
 Android TV photo-frame screensaver backed by an Immich-side brain — smart slideshow, cinematic
 stills, HASS/Grafana widgets, browser-based config.
 
-> **Visibility:** Undecided
+> **Visibility:** Public
 
 ## What this is
 
@@ -50,8 +50,14 @@ views* — the cross-fade — was invented.
   - its own initialized git repository with a sensible `.gitignore`.
 - First decide and record the new project's visibility (private vs. public) and apply matching precautions — e.g. keep personal data and internal hostnames/IPs out of anything that may become public.
 
-## Visibility-undecided rules (private by default)
+## Public-project rules
 
-- Visibility is **not yet decided** — treat the repo as **private by default** and apply the standard precautions below.
-- **Never expose personal data** in code, comments, examples, commit messages, docs, or any committed file: IP addresses, hostnames, domain names of personal infra, API keys/tokens/passwords, asset/user IDs, GPS coordinates of real photos, or paths/filenames that reveal personal info. Store deployment-specific details in Claude memory (outside repo scope), not in project files.
-- Lives in private Gitea by default. **Publish to GitHub only on an explicit instruction** from the user — never on your own initiative.
+- This is a **public** project: `origin` is the private Gitea, `github` is the public mirror at
+  `github.com/artyfarty/chromatrope`. Treat everything committed as world-readable, including
+  commit messages and everything already in the history.
+- **Never expose personal data** in code, comments, examples, commit messages, docs, or any committed file: IP addresses, hostnames, domain names of personal infra, API keys/tokens/passwords, asset/user IDs, GPS coordinates of real photos, or paths/filenames that reveal personal info. Store deployment-specific details in Claude memory (outside repo scope), not in project files. Use generic placeholders in examples.
+- **Real library specifics count as personal data**, and they are the ones that slip through: album
+  names, person names, device names, folder names. Measured numbers from the reference library are
+  fine — they are what makes a claim checkable — but the thing measured gets a generic name. An
+  album name reached a public commit exactly this way, in a table of measurements.
+- A `LICENSE` file is present (MIT); keep it accurate.
